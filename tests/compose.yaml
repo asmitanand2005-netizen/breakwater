@@ -14,3 +14,9 @@ services:
   jaeger:
     image: jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
     ports: ["127.0.0.1:56686:16686", "127.0.0.1:54318:4318"]
+  keycloak:  # only for scripts/mcp_e2e.py: docker compose --profile oauth up
+    profiles: ["oauth"]
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    command: start-dev
+    environment: {KC_BOOTSTRAP_ADMIN_USERNAME: admin, KC_BOOTSTRAP_ADMIN_PASSWORD: test-only}
+    ports: ["127.0.0.1:58080:8080"]

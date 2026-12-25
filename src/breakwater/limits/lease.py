@@ -34,6 +34,11 @@ class Limit:
     batch: int  # largest lease, B
 
 
+def connect(url: str) -> Redis:
+    """A request waits for this, so during an outage it must fail quickly."""
+    return Redis.from_url(url, socket_timeout=1, socket_connect_timeout=1)
+
+
 class LeasedBucket:
     def __init__(
         self, redis: Redis, key: str, limit: Limit, *, clock: Callable[[], float] = time.monotonic,
@@ -42,7 +47,7 @@ class LeasedBucket:
         self._key, self._limit, self._clock, self._adaptive = f"lease:{key}", limit, clock, adaptive
         self._script = redis.register_script(SCRIPT)
         self._leases: deque[list[float]] = deque()  # [tokens, expires at], oldest first
-        self._refill: asyncio.Task[None] | None = None
+        self._refill: asyncio.Task[bool] | None = None
         self._retry_after = 1.0
         self._spent_rate, self._last_spend = 0.0, clock()
         self.granted = self.spent = self.expired = 0
@@ -78,27 +83,29 @@ class LeasedBucket:
         """None: go ahead. Otherwise how many seconds to wait before asking again."""
         self._note_demand()
         ok = self._spend()
-        if not ok:
-            await self._top_up()
-            ok = self._spend()
+        while not ok and await self._top_up():
+            ok = self._spend()  # others may have spent that lease already, so go round again
         if ok and self.held() <= REFILL_AT * self._batch():
             self._start_refill()  # ahead of need, off the request path
         return None if ok else self._retry_after
 
-    def _start_refill(self) -> asyncio.Task[None]:
+    def _start_refill(self) -> asyncio.Task[bool]:
         """One refill at a time per replica and bucket, so what is in flight is never asked for twice."""
         if self._refill is None or self._refill.done():
             self._refill = asyncio.create_task(self._fetch())
         return self._refill
 
-    async def _top_up(self) -> None:
-        await asyncio.shield(self._start_refill())  # one caller leaving must not cancel it for the rest
+    async def _top_up(self) -> bool:
+        """Whether the bucket granted anything."""
+        return await asyncio.shield(
+            self._start_refill()
+        )  # one caller leaving must not cancel it for the rest
 
-    async def _fetch(self) -> None:
+    async def _fetch(self) -> bool:
         # Top up to B rather than add B: a second full lease on top of 25% would strand 1.25 B in a crash.
         want = self._batch() - self.held()
         if want <= 0:
-            return
+            return True
         asked_at = self._clock()  # count the lease from before the call, so it never outlives its term
         try:
             reply: Any = await self._script(
@@ -107,9 +114,10 @@ class LeasedBucket:
         except (RedisError, OSError, TimeoutError) as e:
             log.warning("no new lease for %s: %r", self._key, e)
             self._retry_after = 1.0
-            return
+            return False
         granted, wait_ms = int(reply[0]), int(reply[1])
         self._retry_after = max(wait_ms / 1000, 0.001)
         if granted:
             self.granted += granted
             self._leases.append([granted, asked_at + LEASE_SECONDS])
+        return granted > 0

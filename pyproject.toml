@@ -4,8 +4,21 @@ version = "0.1.0"
 description = "LLM and MCP gateway"
 requires-python = "==3.12.*"
 dependencies = [
-  "aiohttp", "asyncpg", "cryptography", "grpcio", "httptools", "msgspec", "opentelemetry-exporter-otlp-proto-http",
-  "opentelemetry-sdk", "protobuf", "redis", "uvicorn", "uvloop",
+  "aiohttp",
+  "anyio>=4.16.0",
+  "asyncpg",
+  "cryptography",
+  "grpcio",
+  "httptools",
+  "mcp==2.4.1",
+  "msgspec",
+  "opentelemetry-exporter-otlp-proto-http",
+  "opentelemetry-sdk",
+  "protobuf",
+  "pyjwt",
+  "redis",
+  "uvicorn",
+  "uvloop",
 ]
 
 [project.scripts]
@@ -50,6 +63,8 @@ target-version = "py312"
 extend-exclude = ["src/breakwater/v1"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC"]
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ASYNC110", "ASYNC240"]  # tests poll and read small local files
 
 [tool.mypy]
 python_version = "3.12"

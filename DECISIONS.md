@@ -16,6 +16,12 @@
 - The breaker opens at the tenth failure in the last 20 calls without waiting for the window to fill: ten failures are already half of twenty.
 - Unknown request fields get a 400, because dropping them silently would mislead the caller.
 - An `api_key` table was added to PLAN.md's list; the key check needs somewhere to look.
+- PostgreSQL MCP server is DBHub 2.3.0: `postgres-mcp` 0.3.0 cannot be installed any more (it pins a package version that is gone) and 0.4.0 was hours old. The remote server is Microsoft Learn's, which needs no account.
+- Third-party versions are at least a few days old when pinned, and installed without their install scripts.
+- The audit head is published by a separate command, not by the gateway, so the signing key is not in the process that takes requests.
+- Tokens, not Host headers, protect the MCP endpoint: DNS rebinding needs credentials the browser adds by itself. Browser origins are still refused unless listed.
+- Rate-limited calls (429) and bad tokens (401) are not written to the audit chain: anyone could fill it with them.
+- An old server that does not say how long its tool list is valid gets 60 seconds, private to each user.
 
 # Reviewed decisions
 
@@ -99,6 +105,21 @@ Each was put to an independent read-only reviewer who was not told the preferred
 - **Reviewer's view:** agreed that (a) lets one tenant hurt the others, and called (b) worse. (d) came after that review.
 - **Undo:** `_note_given_up` and `_avoided` in `core/pipeline.py`.
 
+## D11. MCP access decisions
+- **Context:** PLAN.md asks for a 403 for a missing scope, but the SDK answers tool calls with HTTP 200 and an error inside.
+- **Options:** (a) write the protocol layer ourselves; (b) look at the body before the SDK does, decide there, send the 403, and have the tool handler decide again on what the SDK parsed; (c) return the refusal inside a 200.
+- **Choice:** (b). The handler's own decision is the protection; the look-ahead only picks the status code. A test turns the look-ahead off and checks that nothing gets through.
+- **Trade-off:** two policy reads and two hash checks per call.
+- **Undo:** remove the look-ahead in `mcp/proxy.py`; refusals then come back as (c).
+
+## D12. What the audit log keeps
+- **Options:** (a) full arguments and results; (b) redacted arguments, and only outcome and duration of the result; (c) hashes only.
+- **Choice:** (b). A row cannot be edited later without breaking the chain, so what should not be kept must not go in. Hashes of short values can be guessed, so (c) protects less than it seems and tells an investigator nothing.
+- **Trade-off:** the log cannot show what a tool returned, and redaction misses names and addresses.
+- **Undo:** the event dictionaries in `mcp/proxy.py`.
+
+D11 and D12 were not put to a reviewer before they were built. The stage 5 reviewer sees the code, not these notes.
+
 ## D13. What one caller may do to the others
 
 From the second stage 3 review (2026-12-25). Decided by the author, put to the next reviewer with the code.
@@ -117,4 +138,10 @@ From the second stage 3 review (2026-12-25). Decided by the author, put to the n
   does let requests through, or long streams would keep it closed.
 - **Open requests.** 500 per tenant and worker, and unread streams end after 30 seconds. The connection pool no longer has
   a limit of its own, since waiting for a free connection looked like a slow provider.
+- **An avoided provider before one that just failed.** A request goes to the provider its tenant is avoiding before it goes back to one that failed it a moment ago. The cost: if the avoided one really hangs and the other only hiccups, callers wait in vain more often (in the reviewer's simulation 30 instead of 3 of 3,000 requests, with 1% hiccups). Gain: no request fails while a healthy provider is merely being avoided.
 - **Leaving a stalled stream** counts like leaving before the first byte: only that tenant avoids the provider for a while. Rejected: closing the breaker after three such tenants, as with 403s. People press "stop" on slow but healthy reasoning models, and that would switch a sole provider off.
+
+## D14. After the stage 5 review
+- **A tenant that crashes a shared server** is refused by it after 3 crashes in `restart_window`; one crash counts once per tenant with a call running, answered within the last second, or left by its caller; the server itself is tried again after the window instead of staying off for good. Rejected: one process per tenant, which multiplies memory by the number of tenants, and blocking only the one tool, since a tenant may have several that crash.
+- **Where the publisher reads what is published:** from signed lines in the repository, never from the database, which is what the log is meant to protect against. The `audit_anchor` table is only a convenience. Both the publisher and `verify` read the whole Git history: lines can be removed by an ordinary commit. Every round adds a file of its own in a commit built on the newest public one, without a working copy: a shared file led to merge conflicts, and reading the history of a file that grows gets slower with its size. Lines without a good signature are ignored with a warning instead of failing, or anybody who may push could stop anchoring and verification for good.
+- **What cannot be logged is not accepted:** NaN, numbers out of range, nesting over 100 levels, and lone surrogates get a 400 before any decision.

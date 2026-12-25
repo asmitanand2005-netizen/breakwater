@@ -1,6 +1,7 @@
 """Configuration: one TOML file, secrets by environment variable name."""
 
 import os
+import re
 import tomllib
 from pathlib import Path
 
@@ -45,6 +46,43 @@ class TracingConfig(Strict):
     sample_ratio: float = 1.0
 
 
+class McpServerConfig(Strict):
+    """Either a command to run (stdio) or a url (Streamable HTTP)."""
+
+    command: list[str] = []
+    env: list[str] = []  # names of environment variables to pass on; no others are
+    cwd: str | None = None
+    memory_mb: int = 512
+    max_restarts: int = 5  # within restart_window seconds, then the server is given up
+    restart_window: float = 600
+    url: str | None = None
+    credential_env: str | None = None  # sent as a bearer token to this server only
+    timeout: float = 30
+    connect_wait: float = 5
+
+    def __post_init__(self) -> None:
+        if bool(self.command) == bool(self.url):
+            raise ValueError("an mcp server needs either command or url")
+
+
+class McpConfig(Strict):
+    resource: str  # this gateway's public MCP address; tokens must be issued for exactly this
+    issuer: str
+    servers: dict[str, McpServerConfig]
+    jwks_url: str  # where to fetch the issuer's keys
+    tenant_claim: str = "tenant"
+    redis_url_env: str = "REDIS_URL"
+    rate: float = 50  # requests per second and tenant, over all replicas
+    burst: int = 100
+    batch: int = 10
+    allowed_origins: list[str] = []  # browser pages that may call the endpoint
+
+    def __post_init__(self) -> None:
+        for name in self.servers:
+            if not re.fullmatch(r"[a-z0-9_-]+", name):
+                raise ValueError(f"mcp server name {name!r}: use a-z, 0-9, _ and - only")
+
+
 class Config(Strict):
     providers: dict[str, ProviderConfig]
     models: dict[str, list[DeploymentConfig]]
@@ -56,6 +94,7 @@ class Config(Strict):
     cost_weight: float = 0.5
     tenant_concurrency: int = 500  # open requests per tenant and worker, so one cannot use up the worker
     tracing: TracingConfig = msgspec.field(default_factory=TracingConfig)
+    mcp: McpConfig | None = None
 
     @property
     def database_url(self) -> str | None:

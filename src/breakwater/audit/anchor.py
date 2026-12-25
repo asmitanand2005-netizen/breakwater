@@ -6,13 +6,19 @@ was already published, as long as they do not also control that repository and i
 
 import asyncio
 import base64
-import json
 import logging
+import os
+import secrets
+import subprocess
+import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 import asyncpg
+import msgspec
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
@@ -22,7 +28,10 @@ from breakwater.audit.chain import canonical_json
 log = logging.getLogger("breakwater.audit")
 
 EVERY_SECONDS = 300
-FILE = "anchors.jsonl"
+GIT_SECONDS = 120  # a stalled connection must not stop the rounds after it
+FOLDER = "anchors"  # one new file for every round, so publishers never edit the same one
+OURS = "refs/breakwater/published"  # in the publisher's clone: the last commit it made
+WHO = {"NAME": "breakwater", "EMAIL": "anchor@localhost"}
 
 
 @dataclass(frozen=True)
@@ -75,52 +84,143 @@ def new_key_pair() -> tuple[bytes, bytes]:
     return private, public
 
 
-def read_anchors(clone: str | Path) -> list[Anchor]:
-    path = Path(clone) / FILE
-    return [Anchor(**json.loads(line)) for line in path.read_text().splitlines()] if path.exists() else []
+def read_anchors(
+    clone: str | Path, key: Ed25519PublicKey, *refs: str, known: Iterable[Anchor] = ()
+) -> tuple[list[Anchor], int]:
+    """Every head ever committed that this key signed, and how many other lines there were.
+
+    From the history, not from the files: anybody allowed to push can remove them with an ordinary commit.
+    Lines without a good signature prove nothing, and must not stop those who have one from being read.
+    known: heads whose signature was checked before.
+    """
+    if not Path(clone).is_dir():
+        return [], 0
+    if _git(clone, "rev-parse", "--is-shallow-repository").strip() == "true":
+        raise ValueError(f"{clone} holds only a part of the history. Run: git fetch --unshallow")
+    if not refs and not _git(clone, "for-each-ref", "--count=1", "refs/heads"):
+        return [], 0  # nothing was ever committed
+    changes = _git(
+        clone, "log", "--format=", "-p", "-U0", "--full-history", "--topo-order", "--reverse", "--text",
+        "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", *(refs or ["HEAD"]), "--", FOLDER,
+    )  # fmt: skip
+    known, found = set(known), dict[Anchor, None]()
+    others = 0
+    for line in changes.split("\n"):
+        if not line.startswith("+{"):
+            others += line.startswith("+") and not line.startswith("+++ ")
+            continue
+        try:
+            a = msgspec.json.decode(line[1:], type=Anchor)
+        except (msgspec.DecodeError, RecursionError):
+            others += 1
+            continue
+        if a in known or a.check(key):
+            found[a] = None
+        else:
+            others += 1
+    return list(found), others
 
 
-async def git(clone: Path, *args: str) -> str:
-    p = await asyncio.create_subprocess_exec(
-        "git", "-C", str(clone), *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-    )
-    out, err = await p.communicate()
+def _git(clone: str | Path, *args: str, stdin: str = "", index: str | None = None) -> str:
+    who = {f"GIT_{role}_{k}": v for role in ("AUTHOR", "COMMITTER") for k, v in WHO.items()}
+    env = os.environ | who | ({"GIT_INDEX_FILE": index} if index else {})
+    try:
+        p = subprocess.run(
+            ["git", "-C", str(clone), *args],
+            input=stdin.encode(), capture_output=True, env=env, timeout=GIT_SECONDS,
+        )  # fmt: skip
+    except subprocess.TimeoutExpired:
+        raise ValueError(f"git {args[0]} in {clone} took over {GIT_SECONDS} s") from None
     if p.returncode:
-        raise RuntimeError(f"git {args[0]} failed: {err.decode().strip()}")
-    return out.decode()
+        raise ValueError(f"git {args[0]} in {clone} failed: {p.stderr.decode(errors='replace').strip()}")
+    return p.stdout.decode(errors="replace")
 
 
-async def publish(pool: asyncpg.Pool, key: Ed25519PrivateKey, clone: str | Path) -> list[Anchor]:
-    """Sign every chain that moved since its last anchor, commit, push, record it. Returns the new ones."""
+def _ref(clone: Path, name: str) -> str | None:
+    return _git(clone, "for-each-ref", "--format=%(objectname)", name).strip() or None
+
+
+def _commit(clone: Path, parent: str | None, anchors: list[Anchor]) -> str:
+    """A commit that adds one new file to parent. Touches neither the files nor the index of the clone, so
+    there is nothing that others can put in the way, and nothing half done to clean up."""
+    now = datetime.now(UTC)
+    path = f"{FOLDER}/{now:%Y-%m-%d}/{now:%H%M%S}-{secrets.token_hex(4)}.jsonl"
+    lines = "".join(canonical_json(vars(a)) + "\n" for a in anchors)
+    blob = _git(clone, "hash-object", "-w", "--stdin", stdin=lines).strip()
+    with tempfile.TemporaryDirectory() as tmp:
+        index = f"{tmp}/index"
+        _git(clone, "read-tree", *([parent] if parent else ["--empty"]), index=index)
+        _git(clone, "update-index", "--add", "--replace", "--cacheinfo", f"100644,{blob},{path}", index=index)
+        tree = _git(clone, "write-tree", index=index).strip()
+    message = f"Anchor {len({a.chain for a in anchors})} chain(s)"
+    return _git(clone, "commit-tree", tree, "-m", message, *(["-p", parent] if parent else [])).strip()
+
+
+def _fetch(clone: Path, branch: str) -> str | None:
+    """The newest public commit."""
+    here = f"refs/remotes/origin/{branch}"
+    if not _git(clone, "ls-remote", "origin", f"refs/heads/{branch}").strip():
+        return None
+    _git(clone, "fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{branch}:{here}")
+    return _ref(clone, here)
+
+
+async def publish(
+    pool: asyncpg.Pool, key: Ed25519PrivateKey, clone: str | Path, checked: set[Anchor] | None = None
+) -> list[Anchor]:
+    """Sign every chain that moved since its last anchor, commit, push, record it. Returns the new ones.
+
+    What was published before is read from the repository, never from the database: whoever controls the
+    database could otherwise claim that everything is published already. checked: kept by the caller from
+    round to round, since checking every old signature each time would take longer and longer.
+    """
     clone = Path(clone)
-    heads = await pool.fetch(
-        "SELECT h.chain_id, h.sequence, h.head_hash FROM audit_head h WHERE h.sequence >"
-        " coalesce((SELECT max(sequence) FROM audit_anchor a WHERE a.chain_id = h.chain_id), 0)"
-        " ORDER BY h.chain_id"
-    )
-    if not heads:
+    checked = set() if checked is None else checked
+    branch = (await asyncio.to_thread(_git, clone, "symbolic-ref", "--short", "HEAD")).strip()
+    tip = await asyncio.to_thread(_fetch, clone, branch)
+    ours = await asyncio.to_thread(_ref, clone, OURS)
+    read = partial(read_anchors, clone, key.public_key(), known=checked)
+    public, others = await asyncio.to_thread(read, tip) if tip else ([], 0)
+    if others:
+        log.warning("%s has %d lines that this key did not sign", clone, others)
+    # What could not be pushed earlier, or was taken out by somebody who may rewrite the public history.
+    checked.update(public)
+    sent, _ = await asyncio.to_thread(read, ours) if ours else ([], 0)
+    checked.update(sent)
+    there = set(public)
+    missing = [a for a in sent if a not in there]
+    last: dict[str, Anchor] = {}
+    for old in public + missing:
+        if old.chain not in last or old.sequence >= last[old.chain].sequence:
+            last[old.chain] = old
+    heads = await pool.fetch("SELECT chain_id, sequence, head_hash FROM audit_head ORDER BY chain_id")
+    anchors = []
+    for h in heads:
+        before, head = last.get(h["chain_id"]), h["head_hash"].hex()
+        if before and before.sequence > h["sequence"]:
+            log.error("chain %s got shorter than its published head: run audit verify", h["chain_id"])
+        elif before is None or (before.sequence, before.head) != (h["sequence"], head):
+            anchors.append(sign(key, h["chain_id"], h["sequence"], head))
+    if not missing and not anchors:
         return []
-    anchors = [sign(key, h["chain_id"], h["sequence"], h["head_hash"].hex()) for h in heads]
-    await git(clone, "pull", "--ff-only", "--quiet")
-    with (clone / FILE).open("a") as f:
-        f.writelines(canonical_json(vars(a)) + "\n" for a in anchors)
-    await git(clone, "add", FILE)
-    await git(clone, "commit", "--quiet", "-m", f"Anchor {len(anchors)} chain(s)")
-    await git(clone, "push", "--quiet")
-    commit = (await git(clone, "rev-parse", "HEAD")).strip()
-    where = (await git(clone, "remote", "get-url", "origin")).strip()
+    commit = await asyncio.to_thread(_commit, clone, tip, missing + anchors)
+    # Kept before it is pushed: what fails to go out now goes out in the next round.
+    await asyncio.to_thread(_git, clone, "update-ref", OURS, commit)
+    await asyncio.to_thread(_git, clone, "push", "--quiet", "origin", f"{commit}:refs/heads/{branch}")
+    where = (await asyncio.to_thread(_git, clone, "remote", "get-url", "origin")).strip()
     await pool.executemany(
         "INSERT INTO audit_anchor (chain_id, sequence, head_hash, signature, published_at)"
-        " VALUES ($1, $2, $3, $4, $5)",
+        " VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",  # only for convenience, see above
         [(a.chain, a.sequence, bytes.fromhex(a.head), a.signature, f"{where}@{commit}") for a in anchors],
     )
     return anchors
 
 
 async def publish_forever(pool: asyncpg.Pool, key: Ed25519PrivateKey, clone: str | Path) -> None:
+    checked: set[Anchor] = set()
     while True:
         try:
-            await publish(pool, key, clone)
+            await publish(pool, key, clone, checked)
         except Exception:
             # Keep going: the next round signs the newer heads. The gap shows as a longer unanchored tail.
             log.exception("publishing the audit head failed")

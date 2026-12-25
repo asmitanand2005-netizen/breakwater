@@ -1,10 +1,37 @@
 """Plain SQL migrations, applied in file order, once each."""
 
+import asyncio
+from collections.abc import Coroutine
 from pathlib import Path
+from typing import Any
 
 import asyncpg
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
+
+
+TIMEOUT_SECONDS = 5.0
+_running: set[asyncio.Future[Any]] = set()
+
+
+def _finished(work: asyncio.Future[Any]) -> None:
+    _running.discard(work)
+    if not work.cancelled():
+        work.exception()  # seen; the caller has had its answer
+
+
+async def bounded[T](work: Coroutine[Any, Any, T], seconds: float | None = None) -> T:
+    """Gives up in time even if the database is so stuck that cancelling the query hangs as well."""
+    task = asyncio.ensure_future(work)
+    _running.add(task)
+    task.add_done_callback(_finished)
+    try:
+        done, _ = await asyncio.wait({task}, timeout=TIMEOUT_SECONDS if seconds is None else seconds)
+        if not done:
+            raise TimeoutError("the database does not answer")
+        return task.result()
+    finally:
+        task.cancel()  # does nothing to a finished one
 
 
 async def migrate(dsn: str) -> list[str]:

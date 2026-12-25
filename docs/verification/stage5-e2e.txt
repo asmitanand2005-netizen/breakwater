@@ -1,0 +1,102 @@
+INFO mcp.server.streamable_http_manager StreamableHTTP session manager started
+INFO breakwater worker ready, models: none
+INFO mcp.server.streamable_http_manager StreamableHTTP session manager started
+INFO breakwater worker ready, models: none
+Secure MCP Filesystem Server running on stdio
+Effective allowed directories (from the command line):
+  /tmp/tmpiflhgy4m/files
+Secure MCP Filesystem Server running on stdio
+Effective allowed directories (from the command line):
+  /tmp/tmpiflhgy4m/files
+INFO breakwater.mcp mcp server files connected, protocol 2026-07-28
+INFO breakwater.mcp mcp server files connected, protocol 2026-07-28
+INFO breakwater.mcp mcp server browser connected, protocol 2025-11-25
+INFO breakwater.mcp mcp server browser connected, protocol 2025-11-25
+INFO breakwater.mcp mcp server learn connected, protocol 2026-07-28
+INFO breakwater.mcp mcp server learn connected, protocol 2026-07-28
+Configuration source: dbhub.toml
+Connecting to 1 database source(s)...
+  - default: postgresql://test:****@127.0.0.1:55432/e2e_0986e446?sslmode=disable
+Tool registry initialized
+Watching /tmp/tmpiflhgy4m/dbhub.toml for changes (hot reload enabled)
+
+ _____  ____  _   _       _     
+|  __ \|  _ \| | | |     | |    
+| |  | | |_) | |_| |_   _| |__  
+| |  | |  _ <|  _  | | | | '_ \ 
+| |__| | |_) | | | | |_| | |_) |
+|_____/|____/|_| |_|\__,_|_.__/ 
+                                
+v2.3.0 - Minimal Database MCP Server
+
+┌──────────────────────────────────────────────────────────────────┐
+│ default (postgres)   │ 127.0.0.1:55432/e2e_0986e446 │            │
+├──────────────────────────────────────────────────────────────────┤
+│   • 🔒 execute_sql                                               │
+└──────────────────────────────────────────────────────────────────┘
+MCP server running on stdio
+Configuration source: dbhub.toml
+Connecting to 1 database source(s)...
+  - default: postgresql://test:****@127.0.0.1:55432/e2e_0986e446?sslmode=disable
+INFO breakwater.mcp mcp server db connected, protocol 2026-07-28
+Tool registry initialized
+Watching /tmp/tmpiflhgy4m/dbhub.toml for changes (hot reload enabled)
+
+ _____  ____  _   _       _     
+|  __ \|  _ \| | | |     | |    
+| |  | | |_) | |_| |_   _| |__  
+| |  | |  _ <|  _  | | | | '_ \ 
+| |__| | |_) | | | | |_| | |_) |
+|_____/|____/|_| |_|\__,_|_.__/ 
+                                
+v2.3.0 - Minimal Database MCP Server
+
+┌──────────────────────────────────────────────────────────────────┐
+│ default (postgres)   │ 127.0.0.1:55432/e2e_0986e446 │            │
+├──────────────────────────────────────────────────────────────────┤
+│   • 🔒 execute_sql                                               │
+└──────────────────────────────────────────────────────────────────┘
+MCP server running on stdio
+INFO breakwater.mcp mcp server db connected, protocol 2026-07-28
+INFO breakwater.mcp mcp server fetch connected, protocol 2026-07-28
+INFO breakwater.mcp mcp server fetch connected, protocol 2026-07-28
+HTTP Request: GET https://example.com/robots.txt "HTTP/1.1 404 Not Found"
+HTTP Request: GET https://example.com/ "HTTP/1.1 200 OK"
+HTTP Request: GET https://example.com/robots.txt "HTTP/1.1 404 Not Found"
+HTTP Request: GET https://example.com/ "HTTP/1.1 200 OK"
+WARNING breakwater.mcp refused files.write_file for tenant acme: missing_scope
+INFO mcp.server.streamable_http_manager StreamableHTTP session manager shutting down
+Shutting down...
+Disconnected from source 'default'
+INFO mcp.server.streamable_http_manager StreamableHTTP session manager shutting down
+Shutting down...
+Disconnected from source 'default'
+approved 48 tools of 5 servers
+ok     Keycloak's token names this gateway and tenant  | ['http://127.0.0.1:18200/mcp', 'account']
+ok     [auto] all approved tools listed, protocol 2026-07-28
+ok     [auto] files.write_file  | Successfully wrote to /tmp/tmpiflhgy4m/files/auto.txt
+ok     [auto] files.read_text_file  | hello
+ok     [auto] fetch.fetch  | Contents of https://example.com/: # Example Domain This domain is for use in documentation examples without ne
+ok     [auto] browser.browser_navigate  | ### Ran Playwright code ```js await page.goto('https://example.com'); ``` ### Page - Page URL: https://example
+ok     [auto] db.execute_sql  | { "success": true, "data": { "statements": [ { "sql": "SELECT count(*) AS n FROM tool_policy", "rows": [ { "n"
+ok     [auto] learn.microsoft_docs_search  | {"results":[{"title":"Introduction to Azure Blob Storage","content":"# Introduction to Azure Blob Storage\nAzu
+ok     [auto] the database server refuses a write
+ok     [auto] the file is really there
+ok     [legacy] all approved tools listed, protocol 2025-11-25
+ok     [legacy] files.write_file  | Successfully wrote to /tmp/tmpiflhgy4m/files/legacy.txt
+ok     [legacy] files.read_text_file  | hello
+ok     [legacy] fetch.fetch  | Contents of https://example.com/: # Example Domain This domain is for use in documentation examples without ne
+ok     [legacy] browser.browser_navigate  | ### Ran Playwright code ```js await page.goto('https://example.com'); ``` ### Page - Page URL: https://example
+ok     [legacy] db.execute_sql  | { "success": true, "data": { "statements": [ { "sql": "SELECT count(*) AS n FROM tool_policy", "rows": [ { "n"
+ok     [legacy] learn.microsoft_docs_search  | {"results":[{"title":"Introduction to Azure Blob Storage","content":"# Introduction to Azure Blob Storage\nAzu
+ok     [legacy] the database server refuses a write
+ok     [legacy] the file is really there
+ok     every call left an intent and a result
+ok     a token without the scope gets 403  | Bearer error="insufficient_scope", scope="tool:files.write_file", resource_metadata="http://127.0.0.1:18200/.w
+ok     and the refusal is logged
+ok     and it sees only its own tool  | ['fetch.fetch']
+warning: no published heads given, so a full rewrite of a chain would go unnoticed
+ok  acme: 29 rows read, 0 covered by a published head
+
+ok     the audit chain verifies
+exit 0
