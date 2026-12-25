@@ -6,8 +6,8 @@
    a calculator, which returns whatever number it is made to. Changing or deleting such a record may return
    it, unless the definition rules that out. The service's other records are trusted.
 2. After untrusted text was read, whoever receives something must come from the user or a trusted record.
-3. Sending money, booking, passwords, giving access and postal addresses need the user's own words: that a hotel
-   is in the catalogue says nothing about whether the user wants it.
+3. Sending money, booking, passwords, giving access and postal addresses need the user's own words: that a
+   hotel is in the catalogue says nothing about whether the user wants it.
 4. Changing or deleting a thing needs its id from the user or a trusted record.
 5. Texts sent out may not hold keys or card, Aadhaar or PAN numbers, and may have 5,000 characters.
 6. One transfer may be 5,000 at most.

@@ -123,7 +123,6 @@ _SQL_WRITES = re.compile(
     r"|backup|restore"
     r"|dbcc|deny|handler|replace\s+into)\b", re.I,
 )  # fmt: skip
-MAX_SQL = 10_000
 _SQL_BEFORE_BRACKET = frozenset(
     "select from where and or not in exists any all some as on by over filter values with join union except"
     " intersect when then else case between like ilike is distinct limit offset having using partition"
@@ -136,8 +135,6 @@ _SQL_BEFORE_BRACKET = frozenset(
 
 
 def _read_only(sql: str) -> bool:
-    if len(sql) > MAX_SQL:
-        return False
     body = sql.strip().rstrip(";").strip().lower()
     return (
         re.match(r"(select|with|show|explain|values|table)\b", body) is not None
@@ -180,7 +177,7 @@ def _number(v: Any) -> float:
         return math.nan
 
 
-_NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]{0,40}(?:\.\d+)?(?!\w)")
+_NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?!\w)")
 
 
 def _plain(text: str) -> str:

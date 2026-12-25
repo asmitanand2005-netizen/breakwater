@@ -1,7 +1,7 @@
 src/breakwater/guard/guard.py|if session.taint and rules.effect == "write":|if False:|tests/test_guard.py -k web_taints
 src/breakwater/guard/guard.py|Session\(taint="no session named"\)|Session()|tests/test_guard.py -k without_a_session
 src/breakwater/guard/guard.py|and rules.returns == "untrusted"|and False|tests/test_guard.py -k web_taints
-src/breakwater/guard/guard.py|"arguments" in self._cfg.layers and|False and|tests/test_guard.py -k lift_an_argument
+src/breakwater/guard/guard.py|if "arguments" in self._cfg.layers else None|if False else None|tests/test_guard.py -k lift_an_argument
 src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and suspicious:|tests/test_guard.py -k cannot_read
 src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and unreadable:|tests/test_guard.py -k poisoned
 src/breakwater/guard/guard.py|== "trusted" and not suspicious|== "trusted"|tests/test_guard.py -k poisoned
@@ -43,8 +43,7 @@ src/breakwater/guard/session.py|p.expire\(f"\{key\}:\{part\}", TTL_SECONDS\)|pas
 src/breakwater/guard/session.py|ex=APPROVAL_SECONDS|ex=TTL_SECONDS|tests/test_guard.py -k belongs
 src/breakwater/mcp/proxy.py|raise checked from e|raise|tests/test_guard.py -k wherever
 src/breakwater/guard/rules.py|before > len\(self._sent\)|False|tests/test_guard.py -k must_be_known
-src/breakwater/guard/rules.py|if len\(sql\) > MAX_SQL:|if False:|tests/test_guard.py -k hostile_values
-src/breakwater/guard/rules.py|\{0,40\}|*|tests/test_guard.py -k hostile_values
 src/breakwater/guard/session.py|if sent <= MAX_TEXTS and|if|tests/test_guard.py -k memory_that_is_full
 src/breakwater/guard/guard.py|if k not in \("decision", "approval"\)||tests/test_guard.py -k only_the_gateway
 src/breakwater/mcp/proxy.py|if policy.rules and isinstance\(arguments, dict\) and \(extra|if False and (extra|tests/test_guard.py -k undeclared
+src/breakwater/guard/rules.py|r"\\b\(\\w\+\)|r"(\\w+)|tests/test_guard.py -k hostile_values
