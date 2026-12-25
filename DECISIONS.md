@@ -11,6 +11,11 @@
 - Short runs go to `bench/results/exploratory/`; only 60 s + 300 s x 5 on a clean commit goes to `bench/results/`.
 - No `gh` CLI on this machine, so stages merge locally with `--no-ff` instead of through pull requests.
 - The GitHub token here cannot push workflow files. The CI definition is kept at `deploy/ci/github-actions.yml` until the owner moves it to `.github/workflows/ci.yml`; until then nothing runs in CI.
+- HTTP client is aiohttp: 0.18 ms CPU per request against 3.8 for httpx (`docs/verification/stage3-http-stack.txt`).
+- HTTP server is uvicorn with uvloop and httptools: 0.59 ms CPU per request against 0.75 for Granian, same file. The rounds overlap, so this is a lean, not a proof; one line in `cli.py` changes it.
+- The breaker opens at the tenth failure in the last 20 calls without waiting for the window to fill: ten failures are already half of twenty.
+- Unknown request fields get a 400, because dropping them silently would mislead the caller.
+- An `api_key` table was added to PLAN.md's list; the key check needs somewhere to look.
 
 # Reviewed decisions
 

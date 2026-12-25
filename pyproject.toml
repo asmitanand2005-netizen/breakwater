@@ -25,6 +25,8 @@ dev = [
     "types-protobuf",
     "asyncpg-stubs",
     "pytest-timeout>=2.4.0",
+    "granian>=2.8.10",
+    "httpx>=0.29.0",
 ]
 
 [build-system]

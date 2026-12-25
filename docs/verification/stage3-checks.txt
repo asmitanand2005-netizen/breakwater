@@ -1,0 +1,3 @@
+Found 1 error.
+make[1]: *** [Makefile:9: lint] Error 1
+make: *** [Makefile:28: check] Error 2

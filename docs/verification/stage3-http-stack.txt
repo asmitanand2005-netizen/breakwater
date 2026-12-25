@@ -1,0 +1,4 @@
+client httpx                       3.801 ms CPU per request, rounds [3.906, 3.926, 3.628, 3.705, 3.801]
+client aiohttp                     0.183 ms CPU per request, rounds [0.177, 0.183, 0.236, 0.183, 0.183]
+server granian                     0.745 ms CPU per request, rounds [0.67, 0.82, 1.013, 0.65]
+server uvicorn+uvloop+httptools    0.587 ms CPU per request, rounds [0.507, 0.497, 0.687, 0.667]
