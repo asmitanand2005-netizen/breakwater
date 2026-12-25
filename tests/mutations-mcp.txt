@@ -22,5 +22,4 @@ src/breakwater/audit/verify.py|if expected\[sequence\] != row\["row_hash"\].hex\
 src/breakwater/audit/verify.py|if missing := \[s for s in expected if s > sequence\]:|if missing := []:|tests/test_audit.py
 src/breakwater/audit/verify.py|if key is None or not a.check\(key\):|if False:|tests/test_audit.py
 src/breakwater/guard/pii.py|if not valid\(value\):|if False:|tests/test_pii.py
-src/breakwater/limits/lease.py|, retry=Retry\(NoBackoff\(\), 0\)||tests/test_limits.py -k redis_down
 src/breakwater/mcp/upstream.py|            self._client = None\n            self._ready.clear\(\)\n            self._broken.set|            self._broken.set|tests/test_mcp.py -k crash

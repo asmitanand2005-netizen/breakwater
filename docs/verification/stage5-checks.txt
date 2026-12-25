@@ -1,0 +1,4 @@
+All checks passed!
+76 files already formatted
+Success: no issues found in 55 source files
+239 passed in 37.81s

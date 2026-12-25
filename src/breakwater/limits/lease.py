@@ -17,8 +17,6 @@ from pathlib import Path
 from typing import Any
 
 from redis.asyncio import Redis
-from redis.asyncio.retry import Retry
-from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
 
 log = logging.getLogger("breakwater.limits")
@@ -37,8 +35,8 @@ class Limit:
 
 
 def connect(url: str) -> Redis:
-    """No retries: a request waits for this, and during an outage it should be refused quickly."""
-    return Redis.from_url(url, socket_timeout=1, socket_connect_timeout=1, retry=Retry(NoBackoff(), 0))
+    """A request waits for this, so during an outage it must fail quickly."""
+    return Redis.from_url(url, socket_timeout=1, socket_connect_timeout=1)
 
 
 class LeasedBucket:

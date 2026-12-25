@@ -1,7 +1,7 @@
 approved 48 tools of 5 servers
 ok     Keycloak's token names this gateway and tenant  | ['http://127.0.0.1:18200/mcp', 'account']
 ok     [auto] all approved tools listed, protocol 2026-07-28
-ok     [auto] files.write_file  | Successfully wrote to /tmp/tmp5ymvt8us/files/auto.txt
+ok     [auto] files.write_file  | Successfully wrote to /tmp/tmpki47ctwp/files/auto.txt
 ok     [auto] files.read_text_file  | hello
 ok     [auto] fetch.fetch  | Contents of https://example.com/: # Example Domain This domain is for use in documentation examples without ne
 ok     [auto] browser.browser_navigate  | ### Ran Playwright code ```js await page.goto('https://example.com'); ``` ### Page - Page URL: https://example
@@ -10,7 +10,7 @@ ok     [auto] learn.microsoft_docs_search  | {"results":[{"title":"What is Azure
 ok     [auto] the database server refuses a write
 ok     [auto] the file is really there
 ok     [legacy] all approved tools listed, protocol 2025-11-25
-ok     [legacy] files.write_file  | Successfully wrote to /tmp/tmp5ymvt8us/files/legacy.txt
+ok     [legacy] files.write_file  | Successfully wrote to /tmp/tmpki47ctwp/files/legacy.txt
 ok     [legacy] files.read_text_file  | hello
 ok     [legacy] fetch.fetch  | Contents of https://example.com/: # Example Domain This domain is for use in documentation examples without ne
 ok     [legacy] browser.browser_navigate  | ### Ran Playwright code ```js await page.goto('https://example.com'); ``` ### Page - Page URL: https://example
