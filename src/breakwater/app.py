@@ -2,6 +2,7 @@
 
 import logging
 import os
+from collections.abc import Callable
 from typing import Any
 
 import asyncpg
@@ -10,15 +11,19 @@ from breakwater.authz.keys import KeyStore
 from breakwater.config import Config, build_models, load
 from breakwater.core.pipeline import Gateway
 from breakwater.telemetry import tracing
-from breakwater.telemetry.usage import UsageWriter
+from breakwater.telemetry.usage import UsageRow, UsageWriter
 from breakwater.transport import grpc as grpc_transport
-from breakwater.transport.rest import RestApp
+from breakwater.transport.rest import Authenticate, RestApp
 
 log = logging.getLogger("breakwater")
 
 
 async def anonymous(_: str) -> str:
     return "anonymous"
+
+
+def discard(_: UsageRow) -> None:
+    pass
 
 
 class Worker:
@@ -36,7 +41,8 @@ class Worker:
 
     async def start(self) -> None:
         self._tracing = tracing.setup(self.cfg.tracing)
-        authenticate, record = anonymous, lambda row: None
+        authenticate: Authenticate = anonymous
+        record: Callable[[UsageRow], None] = discard
         if self.cfg.database_url:
             self._pool = await asyncpg.create_pool(self.cfg.database_url, min_size=1, max_size=5)
             authenticate = KeyStore(self._pool).tenant
@@ -86,5 +92,7 @@ class App:
 
 
 def create() -> App:
-    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(levelname)s %(name)s %(message)s")
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO"), format="%(levelname)s %(name)s %(message)s"
+    )
     return App()

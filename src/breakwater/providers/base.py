@@ -18,9 +18,12 @@ MAX_REPLY = 32 * 2**20
 
 
 class Provider(Protocol):
-    name: str
-    otel_name: str
-    supports: frozenset[str]
+    @property
+    def name(self) -> str: ...
+    @property
+    def otel_name(self) -> str: ...
+    @property
+    def supports(self) -> frozenset[str]: ...
 
     async def complete(self, req: ChatRequest, model: str) -> ChatCompletion: ...
 
@@ -76,8 +79,9 @@ def classify(status: int, retry_after: float | None, message: str, provider: str
 class HTTPProvider:
     """Connection pool, timeouts and error mapping shared by all HTTP adapters."""
 
-    otel_name = "openai"
+    otel_name: ClassVar[str] = "openai"
     supports: ClassVar[frozenset[str]] = frozenset()
+    name: str
 
     def __init__(
         self, name: str, base_url: str, api_key: str, *, first_byte_timeout: float = 30,
@@ -103,13 +107,21 @@ class HTTPProvider:
             )
         return self._session
 
+    async def complete(self, req: ChatRequest, model: str) -> ChatCompletion:
+        raise NotImplementedError
+
+    def stream(self, req: ChatRequest, model: str) -> AsyncGenerator[ChatChunk]:
+        raise NotImplementedError
+
     async def close(self) -> None:
         if self._session:
             await self._session.close()
 
     def _broken(self, e: BaseException) -> UpstreamError:
         if isinstance(e, TimeoutError):
-            return UpstreamError(Kind.RETRYABLE, f"{self.name} timed out", status=504, code="upstream_timeout")
+            return UpstreamError(
+                Kind.RETRYABLE, f"{self.name} timed out", status=504, code="upstream_timeout"
+            )
         return UpstreamError(Kind.RETRYABLE, f"connection to {self.name} failed ({type(e).__name__})")
 
     async def _open(self, url: str, body: bytes) -> aiohttp.ClientResponse:

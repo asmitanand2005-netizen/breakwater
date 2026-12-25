@@ -33,12 +33,14 @@ async def append(pool: asyncpg.Pool, chain: str, event: dict[str, Any]) -> int:
     """
     async with pool.acquire() as db, db.transaction():
         await db.execute(
-            "INSERT INTO audit_head (chain_id, sequence, head_hash) VALUES ($1, 0, $2) ON CONFLICT DO NOTHING",
+            "INSERT INTO audit_head (chain_id, sequence, head_hash) VALUES ($1, 0, $2)"
+            " ON CONFLICT DO NOTHING",
             chain, GENESIS,
         )  # fmt: skip
         head = await db.fetchrow(
             "SELECT sequence, head_hash FROM audit_head WHERE chain_id = $1 FOR UPDATE", chain
         )
+        assert head
         sequence = head["sequence"] + 1
         text = canonical_json(
             {**event, "chain": chain, "sequence": sequence, "time": datetime.now(UTC).isoformat()}
@@ -50,6 +52,9 @@ async def append(pool: asyncpg.Pool, chain: str, event: dict[str, Any]) -> int:
             chain, sequence, text, head["head_hash"], row_hash,
         )  # fmt: skip
         await db.execute(
-            "UPDATE audit_head SET sequence = $2, head_hash = $3 WHERE chain_id = $1", chain, sequence, row_hash
+            "UPDATE audit_head SET sequence = $2, head_hash = $3 WHERE chain_id = $1",
+            chain,
+            sequence,
+            row_hash,
         )
         return sequence

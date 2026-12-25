@@ -91,7 +91,7 @@ async def git(clone: Path, *args: str) -> str:
 
 
 async def publish(pool: asyncpg.Pool, key: Ed25519PrivateKey, clone: str | Path) -> list[Anchor]:
-    """Sign every chain that moved since its last anchor, commit, push, then record it. Returns the new ones."""
+    """Sign every chain that moved since its last anchor, commit, push, record it. Returns the new ones."""
     clone = Path(clone)
     heads = await pool.fetch(
         "SELECT h.chain_id, h.sequence, h.head_hash FROM audit_head h WHERE h.sequence >"

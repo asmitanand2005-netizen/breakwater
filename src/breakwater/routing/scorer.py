@@ -33,9 +33,7 @@ def scores(candidates: Sequence[Deployment], tokens_in: int, tokens_out: int, we
     best = min((t for t in known if t is not None), default=0.0)
     ttfts = [best if t is None else t for t in known]
     top_cost, top_ttft = max(costs) or 1.0, max(ttfts) or 1.0
-    return [
-        weight * c / top_cost + (1 - weight) * t / top_ttft for c, t in zip(costs, ttfts, strict=True)
-    ]
+    return [weight * c / top_cost + (1 - weight) * t / top_ttft for c, t in zip(costs, ttfts, strict=True)]
 
 
 def choose(

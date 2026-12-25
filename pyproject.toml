@@ -4,15 +4,28 @@ version = "0.1.0"
 description = "LLM and MCP gateway"
 requires-python = "==3.12.*"
 dependencies = [
-  "aiohttp", "asyncpg", "grpcio", "httptools", "msgspec", "opentelemetry-exporter-otlp-proto-http",
-  "opentelemetry-sdk", "protobuf", "uvicorn", "uvloop",
+  "aiohttp", "asyncpg", "cryptography", "grpcio", "httptools", "msgspec", "opentelemetry-exporter-otlp-proto-http",
+  "opentelemetry-sdk", "protobuf", "redis", "uvicorn", "uvloop",
 ]
 
 [project.scripts]
 breakwater = "breakwater.cli:main"
 
 [dependency-groups]
-dev = ["pytest", "pytest-asyncio", "pytest-xdist", "ruff", "mypy", "numpy", "openai", "grpcio-tools", "types-grpcio", "types-protobuf", "asyncpg-stubs"]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "pytest-xdist",
+    "ruff",
+    "mypy",
+    "numpy",
+    "openai",
+    "grpcio-tools",
+    "types-grpcio",
+    "types-protobuf",
+    "asyncpg-stubs",
+    "pytest-timeout>=2.4.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -43,4 +56,7 @@ check_untyped_defs = true
 ignore_missing_imports = true
 explicit_package_bases = true
 mypy_path = "src"
-exclude = ["src/breakwater/v1/"]
+
+[[tool.mypy.overrides]]
+module = "breakwater.v1.*"
+ignore_errors = true

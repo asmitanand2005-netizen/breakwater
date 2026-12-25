@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 UV := source ./env.sh && uv
-.PHONY: setup check lint types test bench-smoke bench-direct
+.PHONY: proto services services-down setup check lint types test bench-smoke bench-direct
 
 setup:            ## install the locked environment into the repo
 	$(UV) sync

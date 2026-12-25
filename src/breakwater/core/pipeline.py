@@ -13,7 +13,12 @@ from opentelemetry.trace import SpanKind, Status, StatusCode
 
 from breakwater.core.errors import GatewayError, Kind, UpstreamError, bad_request
 from breakwater.core.model import (
-    ChatChunk, ChatCompletion, ChatRequest, Usage, estimate_input_tokens, features_needed,
+    ChatChunk,
+    ChatCompletion,
+    ChatRequest,
+    Usage,
+    estimate_input_tokens,
+    features_needed,
 )  # fmt: skip
 from breakwater.routing import retry
 from breakwater.routing.breaker import Permit

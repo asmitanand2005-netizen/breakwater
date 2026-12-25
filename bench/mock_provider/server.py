@@ -215,7 +215,10 @@ async def gemini(request: web.Request) -> web.StreamResponse:
             cand["finishReason"] = finish
         return {"candidates": [cand], "usageMetadata": counts, "modelVersion": model, "responseId": "mock"}
 
-    call = {"functionCall": {"name": "get_weather", "args": {"city": "Pune"}}, "thoughtSignature": "c2ln"}
+    call: dict[str, Any] = {
+        "functionCall": {"name": "get_weather", "args": {"city": "Pune"}},
+        "thoughtSignature": "c2ln",
+    }
     try:
         if sc.fault in ("hang", "hang_mid"):
             await asyncio.sleep(3600)

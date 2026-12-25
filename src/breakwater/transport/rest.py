@@ -173,5 +173,3 @@ class RestApp:
             await send({"type": "http.response.body", "body": last, "more_body": False})
         finally:
             await stream.close()
-
-

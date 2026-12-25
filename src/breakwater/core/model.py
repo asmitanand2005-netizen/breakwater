@@ -9,7 +9,7 @@ from typing import Any, Literal
 import msgspec
 
 
-class Struct(msgspec.Struct, omit_defaults=True, kw_only=True):
+class Struct(msgspec.Struct, omit_defaults=True):
     pass
 
 
@@ -127,25 +127,25 @@ class ChatRequest(RequestStruct):
         return bool(self.stream_options and self.stream_options.include_usage)
 
 
-class Usage(Struct, omit_defaults=False):
+class Usage(Struct, omit_defaults=False, kw_only=True):
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
 
 
-class AssistantMessage(Struct, omit_defaults=False):
+class AssistantMessage(Struct, omit_defaults=False, kw_only=True):
     role: Literal["assistant"] = "assistant"
     content: str | None = None
     tool_calls: list[ToolCall] | msgspec.UnsetType | None = msgspec.UNSET
 
 
-class Choice(Struct, omit_defaults=False):
+class Choice(Struct, omit_defaults=False, kw_only=True):
     index: int = 0
     message: AssistantMessage
     finish_reason: str | None = None
 
 
-class ChatCompletion(Struct, omit_defaults=False):
+class ChatCompletion(Struct, omit_defaults=False, kw_only=True):
     id: str
     object: Literal["chat.completion"] = "chat.completion"
     created: int
@@ -159,7 +159,7 @@ class FunctionDelta(Struct):
     arguments: str | None = None
 
 
-class ToolCallDelta(Struct, omit_defaults=False):
+class ToolCallDelta(Struct, omit_defaults=False, kw_only=True):
     index: int = 0
     id: str | msgspec.UnsetType | None = msgspec.UNSET
     type: str | msgspec.UnsetType | None = msgspec.UNSET
@@ -173,13 +173,13 @@ class Delta(Struct):
     tool_calls: list[ToolCallDelta] | None = None
 
 
-class ChunkChoice(Struct, omit_defaults=False):
+class ChunkChoice(Struct, omit_defaults=False, kw_only=True):
     index: int = 0
     delta: Delta
     finish_reason: str | None = None
 
 
-class ChatChunk(Struct, omit_defaults=False):
+class ChatChunk(Struct, omit_defaults=False, kw_only=True):
     id: str
     object: Literal["chat.completion.chunk"] = "chat.completion.chunk"
     created: int

@@ -97,7 +97,9 @@ async def test_one_request_is_one_connected_trace_in_jaeger(mock):
         async with mock.http.get(f"http://127.0.0.1:56686/api/v3/traces/{trace_id}") as r:
             if r.status == 200:
                 doc = await r.json()
-                spans = [s for rs in doc["result"]["resourceSpans"] for ss in rs["scopeSpans"] for s in ss["spans"]]
+                spans = [
+                    s for rs in doc["result"]["resourceSpans"] for ss in rs["scopeSpans"] for s in ss["spans"]
+                ]
                 if len(spans) >= 7:
                     break
         await asyncio.sleep(0.25)
@@ -106,7 +108,9 @@ async def test_one_request_is_one_connected_trace_in_jaeger(mock):
                      "routing", "streaming"]  # fmt: skip
     root = next(s for s in spans if s["name"].startswith("POST"))
     assert all(s["parentSpanId"] == root["spanId"] for s in spans if s is not root)
-    failed, good = sorted((s for s in spans if s["name"] == "chat mock"), key=lambda s: s["startTimeUnixNano"])
+    failed, good = sorted(
+        (s for s in spans if s["name"] == "chat mock"), key=lambda s: s["startTimeUnixNano"]
+    )
     attr = lambda s: {a["key"]: next(iter(a["value"].values())) for a in s["attributes"]}  # noqa: E731
     assert attr(failed)["error.type"] == "500" and attr(good)["gen_ai.operation.name"] == "chat"
     assert "gen_ai.response.time_to_first_chunk" in attr(good)

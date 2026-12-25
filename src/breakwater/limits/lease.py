@@ -101,7 +101,9 @@ class LeasedBucket:
             return
         asked_at = self._clock()  # count the lease from before the call, so it never outlives its term
         try:
-            reply: Any = await self._script(keys=[self._key], args=[self._limit.rate, self._limit.burst, want])
+            reply: Any = await self._script(
+                keys=[self._key], args=[self._limit.rate, self._limit.burst, want]
+            )
         except (RedisError, OSError, TimeoutError) as e:
             log.warning("no new lease for %s: %r", self._key, e)
             self._retry_after = 1.0

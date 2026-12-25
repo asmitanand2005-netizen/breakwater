@@ -14,9 +14,24 @@ import msgspec
 
 from breakwater.core.errors import Kind, UpstreamError
 from breakwater.core.model import (
-    AssistantMessage, ChatChunk, ChatCompletion, ChatRequest, Choice, ChunkChoice, Delta, ExtraContent,
-    FunctionCall, FunctionDelta, GoogleExtra, ImagePart, Message, NamedToolChoice, ToolCall, ToolCallDelta,
-    Usage, text_of,
+    AssistantMessage,
+    ChatChunk,
+    ChatCompletion,
+    ChatRequest,
+    Choice,
+    ChunkChoice,
+    Delta,
+    ExtraContent,
+    FunctionCall,
+    FunctionDelta,
+    GoogleExtra,
+    ImagePart,
+    Message,
+    NamedToolChoice,
+    ToolCall,
+    ToolCallDelta,
+    Usage,
+    text_of,
 )  # fmt: skip
 from breakwater.providers.base import HTTPProvider
 
@@ -150,7 +165,7 @@ def to_gemini(req: ChatRequest) -> dict[str, Any]:
     system = [text_of(m.content) for m in req.messages if m.role in ("system", "developer")]
     if system:
         body["systemInstruction"] = {"parts": [{"text": t} for t in system]}
-    config = {
+    config: dict[str, Any] = {
         "temperature": req.temperature, "topP": req.top_p, "maxOutputTokens": req.output_limit,
         "stopSequences": [req.stop] if isinstance(req.stop, str) else req.stop, "seed": req.seed,
         "presencePenalty": req.presence_penalty, "frequencyPenalty": req.frequency_penalty,
@@ -195,7 +210,10 @@ class Gemini(HTTPProvider):
             raise UpstreamError(Kind.RETRYABLE, f"{self.name} sent an unreadable reply") from e
         if reply.prompt_feedback and (why := reply.prompt_feedback.block_reason):
             raise UpstreamError(
-                Kind.CLIENT_ERROR, f"{self.name} blocked the prompt ({why})", status=400, code="content_filter"
+                Kind.CLIENT_ERROR,
+                f"{self.name} blocked the prompt ({why})",
+                status=400,
+                code="content_filter",
             )
         return reply
 
@@ -218,7 +236,8 @@ class Gemini(HTTPProvider):
         if calls:
             message.tool_calls = calls
         return ChatCompletion(
-            id=reply.response_id or f"chatcmpl-{secrets.token_hex(12)}", created=int(time.time()), model=model,
+            id=reply.response_id or f"chatcmpl-{secrets.token_hex(12)}", created=int(time.time()),
+            model=model,
             choices=[Choice(message=message, finish_reason=finish_reason(cand.finish_reason, bool(calls)))],
             usage=usage_of(reply),
         )  # fmt: skip

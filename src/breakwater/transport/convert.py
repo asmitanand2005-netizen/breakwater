@@ -32,7 +32,9 @@ def _message(p: pb.Message) -> m.Message:
         content = [
             m.TextPart(text=part.text)
             if part.WhichOneof("part") == "text"
-            else m.ImagePart(image_url=m.ImageUrl(url=part.image_url.url, detail=opt(part.image_url, "detail")))
+            else m.ImagePart(
+                image_url=m.ImageUrl(url=part.image_url.url, detail=opt(part.image_url, "detail"))
+            )
             for part in p.parts.parts
         ]
     calls = [
@@ -110,7 +112,9 @@ def completion(c: m.ChatCompletion) -> pb.ChatCompletion:
         )
         for x in c.choices
     ]  # fmt: skip
-    return pb.ChatCompletion(id=c.id, created=c.created, model=c.model, choices=choices, usage=_usage(c.usage))
+    return pb.ChatCompletion(
+        id=c.id, created=c.created, model=c.model, choices=choices, usage=_usage(c.usage)
+    )
 
 
 def _call_delta(t: m.ToolCallDelta) -> pb.ToolCallDelta:

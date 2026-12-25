@@ -79,7 +79,11 @@ def breakwater_evidence(run: Exec) -> dict[str, Any]:
 
 ALL: dict[str, Target] = {
     "breakwater": Target(
-        "http://breakwater:8000", ["breakwater"], prepare=breakwater_key, after=breakwater_evidence, settle_s=10
+        "http://breakwater:8000",
+        ["breakwater"],
+        prepare=breakwater_key,
+        after=breakwater_evidence,
+        settle_s=10,
     ),
     "breakwater-bare": Target("http://breakwater-bare:8000", ["breakwater-bare"], settle_s=10),
     "direct": Target("http://mock:9000"),

@@ -26,9 +26,7 @@ async def test_openai_client_unary(client):
 
 
 async def test_openai_client_stream(client):
-    s = await client.chat.completions.create(
-        **chat_body(stream=True, stream_options={"include_usage": True})
-    )
+    s = await client.chat.completions.create(**chat_body(stream=True, stream_options={"include_usage": True}))
     chunks = [c async for c in s]
     assert "".join(c.choices[0].delta.content or "" for c in chunks if c.choices) == TEXT
     assert chunks[-1].usage.completion_tokens == 5 and chunks[0].model == "chat"

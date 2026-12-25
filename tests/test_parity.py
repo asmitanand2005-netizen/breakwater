@@ -141,7 +141,9 @@ async def over_grpc(target, req, stream):
                 if r.chunk.HasField("usage"):
                     usage = u(r.chunk.usage)
                 for x in r.chunk.choices:
-                    calls = [(t.index, get(t, "id"), get(t, "name"), get(t, "arguments")) for t in x.tool_calls]
+                    calls = [
+                        (t.index, get(t, "id"), get(t, "name"), get(t, "arguments")) for t in x.tool_calls
+                    ]
                     row = x.index, get(x, "role"), get(x, "content"), calls, get(x, "finish_reason")
                     out.append(row)
             return 200, None, None, out, usage
