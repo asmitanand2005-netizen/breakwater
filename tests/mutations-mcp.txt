@@ -37,7 +37,7 @@ src/breakwater/cli.py|if not anchors:|if False:|tests/test_audit.py -k commands
 src/breakwater/audit/verify.py|if waiting_since and publishing:|if waiting_since and expected:|tests/test_audit.py -k never_got
 src/breakwater/audit/verify.py|if waiting_since and publishing:|if waiting_since:|tests/test_audit.py -k never_got
 src/breakwater/audit/verify.py|report.anchored, waiting_since = sequence, None|report.anchored = sequence|tests/test_audit.py -k "never_got or waiting"
-src/breakwater/audit/anchor.py|"--text", |"--no-patch",|tests/test_audit.py -k ordinary_push
+src/breakwater/audit/anchor.py|"--text",|"--no-color",|tests/test_audit.py -k ordinary_push
 src/breakwater/audit/anchor.py|== "true":|== "":|tests/test_audit.py -k ordinary_push
 src/breakwater/cli.py|if r.waiting_minutes > 10:|if False:|tests/test_audit.py -k commands
 src/breakwater/mcp/upstream.py|if r\[0\] is not client\}|}|tests/test_mcp.py -k hide_a_crash

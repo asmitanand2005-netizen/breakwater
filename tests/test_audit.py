@@ -206,6 +206,8 @@ async def test_heads_removed_by_an_ordinary_push_still_count(pool, database, key
     commit(theirs)
     run_git("-C", theirs, "merge", "-q", "-s", "ours", "--allow-unrelated-histories", "-m", "tidy", branch)
     run_git("-C", theirs, "push", "-q", "origin", f"HEAD:{branch}")
+    assert not (theirs / anchor.FOLDER).exists()
+    assert [a.sequence for a in anchor.read_anchors(theirs, public)[0]] == [5]
     await pool.execute("UPDATE audit_log SET event = replace(event, '\"n\":3', '\"n\":9') WHERE sequence = 4")
     await rebuild(pool)
     await anchor.publish(pool, private, ours)  # the new head goes out beside the old one
