@@ -5,15 +5,15 @@ source ./env.sh && uv run mypy
 docker compose -f tests/compose.yaml up -d --wait
 All checks passed!
 93 files already formatted
- Container breakwater-test-postgres-1 Running 
  Container breakwater-test-redis-1 Running 
  Container breakwater-test-jaeger-1 Running 
+ Container breakwater-test-postgres-1 Running 
  Container breakwater-test-postgres-1 Waiting 
  Container breakwater-test-redis-1 Waiting 
  Container breakwater-test-jaeger-1 Waiting 
  Container breakwater-test-redis-1 Healthy 
- Container breakwater-test-jaeger-1 Healthy 
  Container breakwater-test-postgres-1 Healthy 
+ Container breakwater-test-jaeger-1 Healthy 
 Success: no issues found in 59 source files
 detector ready: /home/dellwww/breakwater/.tools/detector
 source ./env.sh && uv run pytest -q
@@ -22,10 +22,217 @@ bringing up nodes...
 
 ........................................................................ [ 18%]
 ........................................................................ [ 36%]
-........................................................................ [ 55%]
-........................................................................ [ 73%]
-........................................................................ [ 92%]
-...............................                                          [100%]
-391 passed in 104.19s (0:01:44)
+..........F............................................................. [ 54%]
+........................................................................ [ 72%]
+........................................................................ [ 90%]
+....................................                                     [100%]
+=================================== FAILURES ===================================
+__________________ test_a_session_remembers_a_limited_amount ___________________
+[gw2] linux -- Python 3.12.16 /home/dellwww/breakwater/.tools/bench-tree/.venv/bin/python
+
+guarded = (<tests.test_mcp.Env object at 0x70f786258c80>, <test_guard.Talk object at 0x70f786210a40>)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x70f786213fe0>
+
+    async def test_a_session_remembers_a_limited_amount(guarded, monkeypatch):
+        env, talk = guarded
+        monkeypatch.setattr("breakwater.guard.session.MAX_TOTAL", 150)
+        await talk("web")
+        for _ in range(3):  # the same message, sent along with every call, counts once
+            await talk("send", to="bob@x.com", body="x" * 20)
+        await talk("contacts", q="Ann")
+>       assert await talk("send", to="ann@x.com", body="hi") == "done"
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_guard.py:599: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_guard.py:293: in __call__
+    raise error
+tests/test_guard.py:288: in __call__
+    [content] = (await c.call_tool(f"toy.{tool}", arguments, meta=meta)).content
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/mcp/client/client.py:1007: in call_tool
+    result = await self._drive_input_required(await retry(input_responses, request_state), retry)
+                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/mcp/client/client.py:994: in retry
+    return await send(r, s)
+           ^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/mcp/client/client.py:979: in send
+    return await self.session.call_tool(
+.venv/lib/python3.12/site-packages/mcp/client/session.py:1211: in call_tool
+    result = await self.send_request(
+.venv/lib/python3.12/site-packages/mcp/client/session.py:594: in send_request
+    raw = await self._request_raw(
+.venv/lib/python3.12/site-packages/mcp/client/session.py:653: in _request_raw
+    raw = await self._run_middleware(method, data.get("params"), opts, write)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/mcp/client/session.py:677: in _run_middleware
+    return await send_through(self._layers, method, params, lambda final: write(method, final, opts))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/mcp/shared/_middleware.py:87: in send_through
+    return await write(params) or {}
+           ^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/mcp/client/session.py:651: in write
+    return await self._dispatcher.send_raw_request(method, params, {**opts, "headers": headers})
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <mcp.shared.jsonrpc_dispatcher.JSONRPCDispatcher object at 0x70f786258860>
+method = 'tools/call'
+params = {'_meta': {'breakwater/session': '4e5fd6e91bc44ec29a772f9e2478aaea', 'breakwater/userMessage': 'Write to bob@x.com and...ntInfo': {'name': 'mcp', 'version': '0.1.0'}, ...}, 'name': 'toy.send', 'arguments': {'to': 'ann@x.com', 'body': 'hi'}}
+opts = {'headers': {'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/call', 'mcp-name': 'toy.send'}}
+_related_request_id = None
+
+    async def send_raw_request(
+        self,
+        method: str,
+        params: Mapping[str, Any] | None,
+        opts: CallOptions | None = None,
+        *,
+        _related_request_id: RequestId | None = None,
+    ) -> dict[str, Any]:
+        """Send a JSON-RPC request and await its response.
+    
+        `_related_request_id` is set only by `_JSONRPCDispatchContext` so that
+        mid-handler requests route onto the inbound request's SSE stream.
+    
+        Raises:
+            MCPError: Peer error response.
+            RequestTimeoutError: `opts["timeout"]` elapsed.
+            ConnectionClosedError: The transport closed or the dispatcher shut down.
+            RuntimeError: Called before `run()`.
+        """
+        # Post-close sends get the same CONNECTION_CLOSED contract as in-flight waiters.
+        if self._closed:
+            raise ConnectionClosedError(code=CONNECTION_CLOSED, message="Connection closed")
+        if not self._running:
+            raise RuntimeError("JSONRPCDispatcher.send_raw_request called before run()")
+        opts = opts or {}
+        supplied_id = opts.get("request_id")
+        if supplied_id is not None:
+            request_id: RequestId = supplied_id
+            # The pending key gets the same coercion `_resolve_pending` applies
+            # to inbound response ids, so a supplied "7" still correlates
+            # whether the peer echoes "7" or 7. The wire id stays verbatim.
+            pending_key = coerce_request_id(request_id)
+            if pending_key in self._pending:
+                raise ValueError(f"request id {request_id!r} is already in flight")
+        else:
+            # Mint past any key a supplied id occupies: the collision error is
+            # reserved for the caller who actually chose the id.
+            request_id = self._allocate_id()
+            while request_id in self._pending:
+                request_id = self._allocate_id()
+            pending_key = request_id
+        out_params = dict(params) if params is not None else {}
+        out_meta = dict(out_params.get("_meta") or {})
+        on_progress = opts.get("on_progress")
+        if on_progress is not None:
+            # The request id doubles as the progress token, so `_pending[token]` finds `on_progress` directly.
+            out_meta["progressToken"] = request_id
+    
+        # buffer=1: a close signal can arrive before the waiter parks in receive();
+        # a WouldBlock later just means the waiter already has its one outcome.
+        send, receive = anyio.create_memory_object_stream[_Outcome](1)
+        pending = _Pending(send=send, receive=receive, on_progress=on_progress)
+        self._pending[pending_key] = pending
+    
+        plan = _plan_outbound(_related_request_id, opts)
+        # Spec MUST: only previously-issued requests may be cancelled. A write
+        # interrupted by cancellation may still have delivered (a memory-stream
+        # send can hand its item to the receiver and still raise), so a started
+        # write counts as issued: the peer ignores a cancel for an id it never
+        # saw, while skipping it would leak a delivered request's handler.
+        request_write_started = False
+        timeout_armed = False
+    
+        caller_span = opts.get("_span")
+        # TODO(maxisbey): move the otel span + inject into an outbound
+        # middleware; the dispatcher should not own otel.
+        try:
+            with send_span(method, out_params) if caller_span is None else nullcontext(caller_span) as span:
+                span.start_attempt(request_id)
+                if caller_span is None:
+                    # SEP-414: inject W3C trace context.
+                    inject_trace_context(out_meta)
+                if out_meta:
+                    out_params["_meta"] = out_meta
+                else:
+                    out_params.pop("_meta", None)
+                # Leave `params` unset when empty: with `exclude_unset=True` an explicit
+                # None would serialize as `"params": null`, which JSON-RPC 2.0 forbids.
+                if out_params:
+                    msg = JSONRPCRequest(jsonrpc="2.0", id=request_id, method=method, params=out_params)
+                else:
+                    msg = JSONRPCRequest(jsonrpc="2.0", id=request_id, method=method)
+                # Surface a pre-existing cancellation while the request provably
+                # never started; past this point a cancelled write counts as issued.
+                await anyio.lowlevel.checkpoint_if_cancelled()
+                request_write_started = True
+                with request_clock(opts.get("timeout")) as clock:
+                    try:
+                        await self._write(msg, plan.metadata)
+                    except (anyio.BrokenResourceError, anyio.ClosedResourceError):
+                        # Transport tore down before run() noticed EOF; surface the documented contract.
+                        raise ConnectionClosedError(code=CONNECTION_CLOSED, message="Connection closed") from None
+                    clock.start()
+                    timeout_armed = True
+                    outcome = await receive.receive()
+                if outcome is not _CLOSED_OUTCOME:
+                    span.response = outcome.error if isinstance(outcome, _Failure) else outcome
+        except TimeoutError:
+            if not timeout_armed:
+                # The clock starts only after the write, so this TimeoutError is the
+                # transport's own bounded send() failing - a transport error, not
+                # `opts["timeout"]` elapsing. Propagate it raw (v1 kept the write
+                # outside the timeout-catching try and did the same).
+                raise
+            # Courtesy cancel (spec-recommended, new vs v1) so the peer stops work;
+            # unshielded so an outer caller cancellation can still interrupt the write.
+            if plan.cancel_on_abandon:
+                await self._final_write(
+                    partial(
+                        self._cancel_outbound,
+                        request_id,
+                        f"timed out after {opts.get('timeout')}s",
+                        _related_request_id,
+                    ),
+                    shield=False,
+                    timeout=_ABANDON_WRITE_TIMEOUT,
+                    describe=f"courtesy cancel for timed-out request {request_id!r}",
+                )
+            raise RequestTimeoutError(code=REQUEST_TIMEOUT, message=f"Request {method!r} timed out") from None
+        except anyio.get_cancelled_exc_class():
+            # Caller cancelled: bare awaits re-raise here, so the shielded helper
+            # lets the courtesy cancel go out before we propagate.
+            if plan.cancel_on_abandon and request_write_started:
+                await self._final_write(
+                    partial(self._cancel_outbound, request_id, "caller cancelled", _related_request_id),
+                    shield=True,
+                    timeout=_ABANDON_WRITE_TIMEOUT,
+                    describe=f"courtesy cancel for caller-cancelled request {request_id!r}",
+                )
+            raise
+        finally:
+            # Remove the waiter on every path so a late response is dropped, not leaked.
+            self._pending.pop(pending_key, None)
+            send.close()
+            receive.close()
+    
+        if isinstance(outcome, _Failure):
+            if isinstance(outcome.cause, PerRequestError):
+                raise outcome.cause
+            if outcome.cause is not None:
+                raise outcome.error_type.from_error_data(outcome.error) from outcome.cause
+>           raise outcome.error_type.from_error_data(outcome.error)
+E           mcp.shared.exceptions.MCPError: toy.send needs the user's approval: tainted session, to: provenance
+
+.venv/lib/python3.12/site-packages/mcp/shared/jsonrpc_dispatcher.py:471: MCPError
+------------------------------ Captured log call -------------------------------
+WARNING  breakwater.mcp:proxy.py:217 refused toy.send for tenant acme: tainted session, to: provenance
+=========================== short test summary info ============================
+FAILED tests/test_guard.py::test_a_session_remembers_a_limited_amount - mcp.s...
+1 failed, 395 passed in 101.18s (0:01:41)
+make[1]: *** [Makefile:29: test] Error 1
 make[1]: Leaving directory '/home/dellwww/breakwater/.tools/bench-tree'
-exit 0
+make: *** [Makefile:31: check] Error 2
+exit 2
