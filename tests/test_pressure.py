@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import socket
 import time
 
 import asyncpg
@@ -220,8 +221,13 @@ async def test_provider_text_in_a_stream_is_not_passed_on(mock):
 
 
 def big_event(size):
-    chunk = {"id": "x", "object": "chat.completion.chunk", "created": 1, "model": "m",
-             "choices": [{"index": 0, "delta": {"content": "z" * size}, "finish_reason": "stop"}]}  # fmt: skip
+    chunk = {
+        "id": "x",
+        "object": "chat.completion.chunk",
+        "created": 1,
+        "model": "m",
+        "choices": [{"index": 0, "delta": {"content": "z" * size}, "finish_reason": "stop"}],
+    }
     return b"data: " + json.dumps(chunk).encode() + b"\n\n"
 
 
@@ -275,7 +281,11 @@ async def test_an_unread_stream_is_dropped(over, provider_sends, monkeypatch):
         else:
             body = json.dumps(chat_body(stream=True)).encode()
             port = int(g.url.rsplit(":", 1)[1])
-            _, writer = await asyncio.open_connection("127.0.0.1", port, limit=1024)
+            sock = socket.socket()  # with a small buffer, or the kernel takes in megabytes by itself
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            sock.setblocking(False)
+            await asyncio.get_running_loop().sock_connect(sock, ("127.0.0.1", port))
+            _, writer = await asyncio.open_connection(sock=sock, limit=1024)
             writer.write(b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\n")
             writer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
         await asyncio.wait_for(ended.wait(), 10)
