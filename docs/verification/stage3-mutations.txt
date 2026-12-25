@@ -14,7 +14,6 @@ caught    src/breakwater/providers/base.py|if size > MAX_REPLY:|if False:|tests/
 caught    src/breakwater/providers/base.py|if len\(rest\) > MAX_EVENT:|if False:|tests/test_providers.py -k oversized  <- FAILED tests/test_providers.py::test_oversized_replies_are_cut_off
 caught    src/breakwater/telemetry/usage.py|return await self._one_by_one\(db, len\(rows\)\)|raise|tests/test_storage_and_tracing.py -k bad_usage  <- FAILED tests/test_storage_and_tracing.py::test_one_bad_usage_row_costs_only_itself
 caught    src/breakwater/telemetry/usage.py|rows = self._rows\[:\]|rows, self._rows = self._rows, []|tests/test_storage_and_tracing.py -k flush  <- FAILED tests/test_storage_and_tracing.py::test_rows_survive_a_failed_flush
-NO MATCH  src/breakwater/core/pipeline.py|self._avoid.get\(\(tenant, d.name\), 0\) > now|self._avoid|tests/test_gateway_rest.py -k hanging
 caught    src/breakwater/providers/base.py|math.isfinite\(seconds\)|True|tests/test_providers.py -k retry_after  <- FAILED tests/test_providers.py::test_retry_after_formats
 caught    src/breakwater/core/pipeline.py|asyncio.sleep\(wait \+ 0.002\)|asyncio.sleep(wait - 0.002)|tests/test_gateway_rest.py -k short_retry  <- FAILED tests/test_gateway_rest.py::test_a_short_retry_after_is_really_waited_out
 caught    src/breakwater/core/pipeline.py|if waited >= GAVE_UP_AFTER:|if False:|tests/test_gateway_rest.py -k hanging  <- FAILED tests/test_gateway_rest.py::test_a_tenant_that_gave_up_on_a_hanging_provider_goes_elsewhere[True-0.5]
@@ -34,7 +33,6 @@ caught    src/breakwater/app.py|stop\(grace=30\)|stop(grace=0)|tests/test_pressu
 caught    src/breakwater/core/pipeline.py|\(broken if e.kind is Kind.FATAL else tried\)|tried|tests/test_pressure.py -k refused_key  <- FAILED tests/test_pressure.py::test_a_refused_key_is_never_tried_twice
 caught    src/breakwater/core/pipeline.py|if last and not moved and|if last and|tests/test_pressure.py -k burst  <- FAILED tests/test_pressure.py::test_a_burst_of_rate_limits_does_not_need_the_retry_budget
 caught    src/breakwater/core/pipeline.py|if d.health.avoid_until > now or |if |tests/test_pressure.py -k rate_limited  <- FAILED tests/test_pressure.py::test_a_rate_limited_provider_costs_nobody_an_answer[0]
-NO MATCH  src/breakwater/core/pipeline.py|if e.slow_answer:|if False:|tests/test_pressure.py -k long_answers
 caught    src/breakwater/telemetry/usage.py|REFUSED = \(|REFUSED = (asyncpg.PostgresError, |tests/test_pressure.py -k read_only  <- FAILED tests/test_pressure.py::test_rows_wait_while_the_database_is_read_only
 caught    src/breakwater/core/pipeline.py|if self._open.get\(call.tenant, 0\) >= self._limit:|if False:|tests/test_pressure.py -k hold  <- FAILED tests/test_pressure.py::test_a_tenant_can_only_hold_so_many_requests
 caught    src/breakwater/providers/base.py|asyncio.timeout_at\(until\)|asyncio.timeout(self._first_byte + self._idle)|tests/test_pressure.py -k real_event  <- FAILED tests/test_pressure.py::test_first_byte_timeout_counts_until_a_real_event[]
@@ -64,3 +62,5 @@ caught    src/breakwater/core/pipeline.py|permit.suspect\(tenant\)|pass|tests/te
 caught    src/breakwater/core/pipeline.py|            self._avoid_for\(tenant, dep\)\n        else|            pass\n        else|tests/test_pressure.py -k free_the_probe  <- FAILED tests/test_pressure.py::test_refusals_free_the_probe_and_send_the_tenant_elsewhere[403]
 caught    src/breakwater/core/pipeline.py|or pick\(broken, True\)|or None|tests/test_pressure.py -k hold_up  <- FAILED tests/test_pressure.py::test_long_streams_do_not_hold_up_the_recovery
 caught    src/breakwater/core/pipeline.py|self._avoid\[tenant, d.name\] = now \+ AVOID_SECONDS|pass|tests/test_pressure.py -k finds_out  <- FAILED tests/test_pressure.py::test_after_the_pause_one_request_finds_out_for_the_tenant
+caught    src/breakwater/core/pipeline.py|if e.only_this_tenant:|if False:|tests/test_pressure.py -k long_answers  <- FAILED tests/test_pressure.py::test_long_answers_do_not_switch_a_provider_off
+caught    src/breakwater/core/pipeline.py|self._avoid.get\(\(tenant, d.name\)\)|next(iter(self._avoid.values()), None)|tests/test_gateway_rest.py -k hanging  <- FAILED tests/test_gateway_rest.py::test_a_tenant_that_gave_up_on_a_hanging_provider_goes_elsewhere[False-0.5]
