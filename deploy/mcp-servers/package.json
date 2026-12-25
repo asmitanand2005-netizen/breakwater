@@ -2,6 +2,7 @@
   "private": true,
   "description": "Third-party MCP servers used in the tests and the local stack, pinned",
   "dependencies": {
+    "@bytebase/dbhub": "2.3.0",
     "@modelcontextprotocol/server-filesystem": "2.5.0",
     "@playwright/mcp": "0.0.88"
   }

@@ -31,6 +31,10 @@ _encode = msgspec.json.Encoder().encode
 _request = msgspec.json.Decoder(ChatRequest)
 
 
+log = logging.getLogger("breakwater")
+INTERNAL = GatewayError(500, "internal_error", "Something went wrong in the gateway")
+
+
 class ClientGone(Exception):
     pass
 
@@ -135,6 +139,10 @@ class RestApp:
                 if e.status >= 500:
                     span.set_status(Status(StatusCode.ERROR, e.message))
                 await send_error(send, e, extra)
+            except Exception:  # a bug of ours: still answer in the API's own format
+                log.exception("request %s failed", request_id)
+                span.set_status(Status(StatusCode.ERROR, "internal error"))
+                await send_error(send, INTERNAL, extra)
 
     async def _models(self, call: Call, receive: Receive, send: Send, extra: list[Any]) -> None:
         data = [
@@ -151,6 +159,8 @@ class RestApp:
             raise bad_request(str(e)) from e
         except (msgspec.DecodeError, UnicodeDecodeError) as e:
             raise bad_request(f"The body is not valid JSON: {e}") from e
+        except RecursionError as e:
+            raise bad_request("The body is nested too deeply") from e
         async with cancel_on_disconnect(receive):
             if not req.stream:
                 body = _encode(await self._gw.complete(req, call))
@@ -170,6 +180,9 @@ class RestApp:
                 # The client already holds half an answer, so this cannot be retried or hidden.
                 # Say so in the stream and do not send [DONE].
                 last = b"data: " + error_body(e) + b"\n\n"
+            except Exception:
+                log.exception("request %s failed mid-stream", call.request_id)
+                last = b"data: " + error_body(INTERNAL) + b"\n\n"
             await send({"type": "http.response.body", "body": last, "more_body": False})
         finally:
             await stream.close()

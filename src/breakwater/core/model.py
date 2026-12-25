@@ -192,6 +192,12 @@ def features_needed(req: ChatRequest) -> frozenset[str]:
     need = set()
     if req.tools:
         need.add("tools")
+        if req.parallel_tool_calls is False:
+            need.add("single_tool_call")
+        if any(t.function.strict for t in req.tools):
+            need.add("strict_tools")
+    if req.presence_penalty or req.frequency_penalty:
+        need.add("penalties")
     if req.response_format and req.response_format.type != "text":
         need.add(req.response_format.type)
     for m in req.messages:
@@ -211,5 +217,5 @@ def text_of(content: str | list[TextPart | ImagePart] | None) -> str:
 
 
 def estimate_input_tokens(req: ChatRequest) -> int:
-    """Rough on purpose (4 characters a token): it only ranks providers, billing uses real usage."""
+    """Rough on purpose (4 characters a token): ranks providers, and stands in for missing usage."""
     return sum(len(text_of(m.content)) for m in req.messages) // 4 + 1

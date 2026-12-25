@@ -67,7 +67,7 @@ class Worker:
 
     async def stop(self) -> None:
         if self._grpc:
-            await self._grpc.stop(grace=5)
+            await self._grpc.stop(grace=30)
         if self.mcp:
             await self.mcp.stop()
         if self.gateway:
@@ -107,4 +107,5 @@ def create() -> App:
     logging.basicConfig(
         level=os.environ.get("LOG_LEVEL", "INFO"), format="%(levelname)s %(name)s %(message)s"
     )
+    logging.getLogger("httpx2").setLevel(logging.WARNING)  # a line per call, with the full URL
     return App()

@@ -1,18 +1,24 @@
 """Adapters against documented wire formats. None of this is a live test of a provider."""
 
+import asyncio
+import email.utils
 import json
+from datetime import UTC, datetime, timedelta
 
 import msgspec
 import pytest
 from aiohttp import web
 
 from breakwater.core.errors import Kind, UpstreamError
-from breakwater.core.model import ChatRequest
+from breakwater.core.model import ChatRequest, features_needed
 from breakwater.providers.base import OpenAICompatible, classify, retry_after_seconds, sse_data
 from breakwater.providers.gemini import Gemini, to_gemini
 from breakwater.providers.groq import Groq
 from breakwater.providers.openrouter import OpenRouter
 from tests.conftest import chat_body, free_port
+
+TOOLS = [{"type": "function", "function": {"name": "f"}}]
+STRICT_TOOLS = [{"type": "function", "function": {"name": "f", "strict": True}}]
 
 
 def req(**kw) -> ChatRequest:
@@ -57,7 +63,12 @@ def test_error_classes(status, kind):
 
 def test_retry_after_formats():
     assert retry_after_seconds("2.5") == 2.5
-    assert retry_after_seconds("Wed, 21 Oct 2099 07:28:00 GMT") > 1e9
+    soon = email.utils.format_datetime(datetime.now(UTC) + timedelta(seconds=60))
+    assert 57 <= retry_after_seconds(soon) <= 60
+    # Hints that would switch a provider off for good are capped or ignored.
+    assert retry_after_seconds("Wed, 21 Oct 2099 07:28:00 GMT") == retry_after_seconds("1e12") == 3600
+    assert [retry_after_seconds(v) for v in ("inf", "nan", "-inf")] == [None] * 3
+    assert retry_after_seconds("-5") == 0
     assert retry_after_seconds("Wed, 21 Oct 2015 07:28:00 GMT") == 0
     assert retry_after_seconds("soon") is None and retry_after_seconds(None) is None
 
@@ -214,3 +225,68 @@ async def test_gemini_blocked_prompt_is_a_client_error(canned):
         await p.complete(req(), "m")
     await p.close()
     assert e.value.kind is Kind.CLIENT_ERROR
+
+
+async def test_oversized_replies_are_cut_off(canned, monkeypatch):
+    url, state, _ = canned
+    monkeypatch.setattr("breakwater.providers.base.MAX_REPLY", 1000)
+    monkeypatch.setattr("breakwater.providers.base.MAX_EVENT", 1000)
+    p = OpenAICompatible("p", url, "k")
+    state["pieces"] = [b"x" * 600] * 3
+    with pytest.raises(UpstreamError, match="more than 1000"):
+        await p.complete(req(), "m")
+    with pytest.raises(UpstreamError, match="more than 1000"):
+        [c async for c in p.stream(req(), "m")]
+    await p.close()
+
+
+async def test_comment_lines_do_not_keep_a_stream_waiting_forever():
+    async def handler(r):
+        resp = web.StreamResponse()
+        await resp.prepare(r)
+        for _ in range(100):
+            await resp.write(b": still working\n\n")
+            await asyncio.sleep(0.05)
+        return resp
+
+    app = web.Application()
+    app.router.add_post("/{tail:.*}", handler)
+    runner = web.AppRunner(app, shutdown_timeout=0.1)
+    await runner.setup()
+    port = free_port()
+    await web.TCPSite(runner, "127.0.0.1", port).start()
+    p = OpenAICompatible("p", f"http://127.0.0.1:{port}", "k", first_byte_timeout=0.3, idle_timeout=0.2)
+    with pytest.raises(UpstreamError) as e:
+        async with asyncio.timeout(2):
+            [c async for c in p.stream(req(), "m")]
+    assert e.value.code == "upstream_timeout"
+    await p.close()
+    await runner.cleanup()
+
+
+async def test_our_bad_gemini_key_is_not_the_callers_fault(canned):
+    url, state, _ = canned
+    state["status"] = 400
+    state["pieces"] = [
+        b'{"error":{"code":400,"message":"API key not valid.","details":[{"reason":"API_KEY_INVALID"}]}}'
+    ]
+    p = Gemini("g", url, "k")
+    with pytest.raises(UpstreamError) as e:
+        await p.complete(req(), "m")
+    assert e.value.kind is Kind.FATAL
+    await p.close()
+
+
+def test_provider_account_details_do_not_reach_callers():
+    assert "org_123" not in classify(429, None, "limit for organization org_123", "p").message
+
+
+@pytest.mark.parametrize(
+    ("adapter", "fields", "feature"),
+    [(Groq, {"presence_penalty": 1}, "penalties"), (Groq, {"frequency_penalty": -1}, "penalties"),
+     (Gemini, {"tools": TOOLS, "parallel_tool_calls": False}, "single_tool_call"),
+     (Gemini, {"tools": STRICT_TOOLS}, "strict_tools")],
+)  # fmt: skip
+def test_fields_a_provider_lacks_send_the_request_elsewhere(adapter, fields, feature):
+    needs = features_needed(req(**fields))
+    assert feature in needs and feature not in adapter.supports and needs <= OpenAICompatible.supports

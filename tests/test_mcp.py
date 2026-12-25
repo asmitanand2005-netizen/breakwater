@@ -23,6 +23,7 @@ from breakwater.mcp.registry import tool_hash
 from tests.conftest import free_port, run_gateway
 
 RESOURCE = "http://gateway.test/mcp"
+TOY = str(Path(__file__).with_name("toy_mcp_server.py"))
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 SCOPES = " ".join(f"tool:toy.{t}" for t in ("add", "slow", "crash", "hog", "whoami", "fail"))
 MODERN = {"MCP-Protocol-Version": "2026-07-28", "Accept": "application/json, text/event-stream"}
@@ -98,7 +99,7 @@ async def environment(database, tmp_path, monkeypatch, *, server=None, **mcp):
     monkeypatch.setenv("T_DB", database)
     monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:56379")
     monkeypatch.setenv("TOY_SECRET", "upstream-credential")
-    toy = {"command": [sys.executable, str(Path("tests/toy_mcp_server.py").resolve()), "stdio", str(tmp_path)],
+    toy = {"command": [sys.executable, TOY, "stdio", str(tmp_path)],
            "timeout": 3, "memory_mb": 300} if server is None else server  # fmt: skip
     issuer = f"http://127.0.0.1:{port}"
     cfg = {"providers": {}, "models": {}, "grpc_port": None, "database_url_env": "T_DB",
@@ -423,7 +424,8 @@ async def test_killing_the_gateway_during_a_call_leaves_a_lone_intent(database, 
         cfg = tmp_path / "gw.toml"
         m = env.app.worker.cfg.mcp
         cfg.write_text(
-            f'port = {port}\ngrpc_port = {free_port()}\nhost = "127.0.0.1"\ndatabase_url_env = "T_DB"\n[providers]\n[models]\n'
+            f'port = {port}\ngrpc_port = {free_port()}\nhost = "127.0.0.1"\n'
+            'database_url_env = "T_DB"\n[providers]\n[models]\n'
             f'[mcp]\nresource = "{RESOURCE}"\nissuer = "{m.issuer}"\njwks_url = "{m.jwks_url}"\n'
             f"[mcp.servers.toy]\ncommand = {json.dumps(m.servers['toy'].command)}\n"
         )

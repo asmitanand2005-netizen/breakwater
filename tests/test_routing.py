@@ -155,3 +155,11 @@ def test_unmeasured_provider_is_not_penalised():
 
 def test_free_or_unmeasured_everything_does_not_divide_by_zero():
     assert pick([dep("a", 0), dep("b", 0)]) == "a"
+
+
+def test_quota_says_when_it_is_free_again(clock):
+    q = RequestQuota(1, clock)
+    assert q.available_in() == 0
+    q.take()
+    clock.now += 20
+    assert q.available_in() == pytest.approx(40)
