@@ -31,7 +31,7 @@ src/breakwater/mcp/proxy.py|if len\(text\) <= MAX_LOGGED:|if True:|tests/test_mc
 src/breakwater/mcp/proxy.py|if "\\0" in name:|if False:|tests/test_mcp.py -k odd_refusals
 src/breakwater/guard/pii.py|\(\?<!\[\\w-\]\)eyJ|\\beyJ|tests/test_pii.py -k quick
 src/breakwater/guard/pii.py|while name in clean:|while False:|tests/test_mcp.py -k odd_refusals
-src/breakwater/audit/anchor.py|if a.check\(key\):|if True:|tests/test_audit.py -k talk
+src/breakwater/audit/anchor.py|if a in known or a.check\(key\):|if True:|tests/test_audit.py -k talk
 src/breakwater/audit/verify.py|report.waiting_minutes = |_ = |tests/test_audit.py -k waiting
 src/breakwater/cli.py|if not anchors:|if False:|tests/test_audit.py -k commands
 src/breakwater/audit/verify.py|if waiting_since and publishing:|if waiting_since and expected:|tests/test_audit.py -k never_got
@@ -56,7 +56,7 @@ src/breakwater/mcp/upstream.py|if client is not self._client:\n            retur
 src/breakwater/audit/verify.py|except \(ValueError, TypeError, KeyError, AttributeError, RecursionError\):|except ZeroDivisionError:|tests/test_audit.py -k may_hold
 src/breakwater/audit/anchor.py|"--no-tags", ||tests/test_audit.py -k tags
 src/breakwater/audit/anchor.py|, timeout=GIT_SECONDS||tests/test_audit.py -k tags
-src/breakwater/audit/anchor.py|if a in known or a.check|if a.check|tests/test_audit.py -k slow_publishing
+src/breakwater/audit/anchor.py|if a in known or a.check\(key\):|if a.check(key):|tests/test_audit.py -k slow_publishing
 src/breakwater/audit/anchor.py|if a not in there\]|if a not in set(public)]|tests/test_audit.py -k slow_publishing
 src/breakwater/audit/anchor.py|if before and before.sequence > h\["sequence"\]:|if False:|tests/test_audit.py -k got_shorter
 src/breakwater/audit/verify.py|if time.tzinfo is None:|if False:|tests/test_audit.py -k may_hold
