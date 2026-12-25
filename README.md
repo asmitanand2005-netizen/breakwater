@@ -52,8 +52,8 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
   open, and the retry limit then refuses to double the load. Measured with one of two providers answering 500 after
   200 ms and 4 workers: 99.2% success at 200 requests a second, 98.5% at 400, and 25% for 400 requests at the same instant.
 - A provider that hangs costs each caller up to `first_byte_timeout` (30 s by default). If your callers give up sooner,
-  set it below their timeout. Callers who give up after a second or more without a first streamed chunk move traffic away from that
-  provider, but do not open its breaker: otherwise one tenant could switch a provider off for all.
+  set it below their timeout. When a caller gives up after a second or more without a first byte, its tenant's next requests try
+  the other providers first for 30 seconds. Other tenants are not affected: otherwise one could switch a provider off for all.
 - A 429 is not a failure. That provider is skipped until its `Retry-After` has passed.
 
 ## Limitations

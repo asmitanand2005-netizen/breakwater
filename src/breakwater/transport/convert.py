@@ -21,6 +21,8 @@ def _object(text: str | None, what: str) -> dict[str, Any] | None:
         return msgspec.json.decode(text, type=dict[str, Any])
     except msgspec.DecodeError as e:
         raise bad_request(f"{what} must be a JSON object: {e}") from e
+    except RecursionError as e:
+        raise bad_request(f"{what} is nested too deeply") from e
 
 
 def _message(p: pb.Message) -> m.Message:

@@ -2,13 +2,15 @@
 
 import asyncio
 import secrets
+import time
 
 import asyncpg
 import pytest
 
 from bench.count_traces import count
 from breakwater.authz import keys
-from breakwater.db import migrate
+from breakwater.core.errors import GatewayError
+from breakwater.db import MIGRATIONS, migrate
 from breakwater.telemetry.usage import UsageRow, UsageWriter
 from tests.conftest import chat_body, deployment, provider, run_gateway
 
@@ -151,8 +153,10 @@ async def test_closing_during_a_flush_loses_nothing(database):
             await asyncio.sleep(1.2)  # the flush now waits for the lock
             closing = asyncio.create_task(w.close())
             await asyncio.sleep(0.2)
+            for i in range(100, 150):  # requests that finish while the last flush is running
+                w.add(row(i))
         await closing
-        assert await pool.fetchval("SELECT count(*) FROM usage") == 100
+        assert await pool.fetchval("SELECT count(*) FROM usage") == 150
 
 
 async def test_cut_streams_are_counted_with_an_estimate_and_unknown_models_are_not_stored(secured, mock):
@@ -182,3 +186,80 @@ async def test_rows_survive_a_failed_flush(database):
         await w.flush()
         await w.flush()
         assert await pool.fetchval("SELECT count(*) FROM usage") == 10
+
+
+async def test_a_connection_lost_after_the_commit_does_not_store_rows_twice(database):
+    async with asyncpg.create_pool(database, min_size=1, max_size=1) as pool:
+
+        class Breaks:
+            def __init__(self):
+                self.inner = pool.acquire()
+
+            async def __aenter__(self):
+                return await self.inner.__aenter__()
+
+            async def __aexit__(self, *exc):
+                await self.inner.__aexit__(*exc)
+                if exc[0] is None:
+                    raise ConnectionResetError
+
+        class Pool:
+            acquire = staticmethod(lambda timeout: Breaks())
+
+        w = UsageWriter(Pool())
+        for i in range(10):
+            w.add(row(i))
+        await w.flush()
+        await w.flush()
+        assert await pool.fetchval("SELECT count(*) FROM usage") == 10
+
+
+async def test_a_stuck_database_does_not_hang_the_key_check(database, monkeypatch):
+    """The connection stays open and nothing comes back, so even cancelling the query gets no answer."""
+    monkeypatch.setattr(keys, "LOOKUP_SECONDS", 0.5)
+    passing = asyncio.Event()
+    passing.set()
+    writers = []
+
+    async def pipe(reader, writer):
+        while data := await reader.read(65536):
+            await passing.wait()
+            writer.write(data)
+
+    async def proxy(reader, writer):
+        up_reader, up_writer = await asyncio.open_connection("127.0.0.1", 55432)
+        writers.extend([writer, up_writer])
+        await asyncio.gather(pipe(reader, up_writer), pipe(up_reader, writer), return_exceptions=True)
+
+    server = await asyncio.start_server(proxy, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    pool = await asyncpg.create_pool(database.replace("55432", str(port)), min_size=2, max_size=2)
+    store = keys.KeyStore(pool)
+    with pytest.raises(GatewayError) as e:
+        await store.tenant("Bearer wrong")
+    assert e.value.status == 401
+    passing.clear()
+    began = time.monotonic()
+    got = await asyncio.gather(*(store.tenant("Bearer wrong") for _ in range(8)), return_exceptions=True)
+    assert [x.status for x in got] == [503] * 8 and time.monotonic() - began < 1.5
+    passing.set()
+    pool.terminate()
+    for w in writers:
+        w.close()
+    server.close()
+
+
+async def test_migrating_a_database_from_before_the_estimates(database):
+    db = await asyncpg.connect(database)
+    await db.execute("DROP TABLE usage, api_key, schema_migration")
+    first = (MIGRATIONS / "001_gateway.sql").read_text()
+    await db.execute(first)
+    await db.execute("CREATE TABLE schema_migration (name text PRIMARY KEY)")
+    await db.execute("INSERT INTO schema_migration VALUES ('001_gateway.sql')")
+    assert "002_usage_estimates.sql" in await migrate(database)
+    async with asyncpg.create_pool(database, min_size=1, max_size=1) as pool:
+        w = UsageWriter(pool)
+        w.add(row(1))
+        await w.close()
+        assert await pool.fetchval("SELECT count(*) FROM usage") == 1
+    await db.close()

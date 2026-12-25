@@ -93,7 +93,8 @@ Each was put to an independent read-only reviewer who was not told the preferred
 
 ## D10. Callers who give up on a hanging provider
 - **Context:** the stage 3 verifier had 120 of 120 requests fail against a hanging provider with a healthy one beside it, because its callers gave up after 2 s and a cancelled call said nothing about health.
-- **Options:** (a) count a cancel after a long wait as a breaker failure (the verifier's suggestion); (b) feed the wait into the latency score; (c) leave it and tell people to lower `first_byte_timeout`.
-- **Choice:** (b), plus the advice from (c). With (a) one tenant could send ten impatient requests and switch a healthy provider off for every tenant for 30 seconds.
-- **Trade-off:** if the hanging provider is far cheaper, or `cost_weight` is near 1, it still wins the score and callers keep waiting until the timeout.
-- **Undo:** `_note_given_up` in `core/pipeline.py`.
+- **Options:** (a) count a cancel after a long wait as a breaker failure (the verifier's first suggestion); (b) feed the wait into the latency score; (c) leave it and tell people to lower `first_byte_timeout`; (d) skip that provider for 30 s for the tenant that gave up, and only for that tenant.
+- **Choice:** (d). (b) was built first and failed its recheck: 180 of 180 requests still timed out, because an unmeasured provider was assumed to be as slow as the hanging one, and one cancelled stream could steer every tenant away for 300 s. The test had hidden this by giving both providers a latency beforehand.
+- **Trade-off:** each tenant pays for one failed request per worker and 30 s before it is moved.
+- **Reviewer's view:** agreed that (a) lets one tenant hurt the others, and called (b) worse. (d) came after that review.
+- **Undo:** `_note_given_up` and `_avoided` in `core/pipeline.py`.

@@ -1,6 +1,7 @@
 """REST behaviour end to end: real sockets, real gateway, mock provider."""
 
 import asyncio
+import contextlib
 import json
 import time
 
@@ -247,22 +248,47 @@ async def test_a_bug_still_gets_a_json_answer(two, mock, monkeypatch):
     assert [r.status for r in rows] == ["internal_error"] * 2
 
 
-async def test_traffic_leaves_a_hanging_provider_when_callers_give_up(mock):
+@pytest.mark.parametrize("weight", [0.5, 1.0])
+@pytest.mark.parametrize("stream", [True, False])
+async def test_a_tenant_that_gave_up_on_a_hanging_provider_goes_elsewhere(mock, weight, stream):
     await mock.set("a", fault="hang")
     await mock.set("b", delay_ms=0, chunk_ms=0)
     cfg = {
         "providers": {"a": provider(mock.url, "a"), "b": provider(mock.url, "b")},
-        "models": {"chat": [deployment("a", 1), deployment("b", 1.5)]},
-        "cost_weight": 0.5,
+        "models": {"chat": [deployment("a", 1), deployment("b", 9)], "only-a": [deployment("a", 1)]},
+        "cost_weight": weight,
     }
+
+    async def tenant(authorization):
+        return authorization or "ann"
+
     async with run_gateway(cfg) as g:
-        for d, seconds in zip(g.gateway.models["chat"], (0.05, 0.05), strict=True):
-            d.health.ttft.add(seconds)
-        with pytest.raises(TimeoutError):
-            async with asyncio.timeout(1.2):
-                await ask(g, mock, stream=True)
+        g.app.worker.rest._authenticate = tenant
+
+        async def gives_up(model="chat", **headers):
+            url = f"{g.url}/v1/chat/completions"
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(1.2):
+                    async with mock.http.post(
+                        url, json=chat_body(model, stream=stream), headers=headers
+                    ) as r:
+                        return r.status
+
+        assert await gives_up() is None
         await asyncio.sleep(0.1)
-        for _ in range(5):
-            assert (await asyncio.wait_for(ask(g, mock, stream=True), 1))[0] == 200
-        a = g.gateway.models["chat"][0].health.breaker
-        assert a._window.count(False) == 0  # callers cannot open the breaker for everyone
+        assert [await gives_up() for _ in range(5)] == [200] * 5
+        # Nobody else is affected: not through the breaker, not through the latency score.
+        health = g.gateway.models["chat"][0].health
+        assert health.breaker._window.count(False) == 0 and health.ttft.value() is None
+        assert g.gateway._avoided("bob", g.gateway.models["chat"]) == set()
+        # With nowhere else to go the provider is still tried.
+        started = (await mock.stats())["counts"]["a.started"]
+        await gives_up("only-a")
+        assert (await mock.stats())["counts"]["a.started"] == started + 1
+
+
+async def test_a_short_retry_after_is_really_waited_out(two, mock):
+    await mock.set("a", fault="429", retry_after="0.2")
+    for _ in range(10):
+        await ask(two, mock, "only-a")
+    assert (await mock.stats())["counts"]["a.429"] == 30  # three attempts each, none cut short

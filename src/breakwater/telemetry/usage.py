@@ -70,7 +70,7 @@ class UsageWriter:
                     # One value PostgreSQL will not take fails the whole batch. Find it and drop only that.
                     log.warning("a batch of %d usage rows was refused, storing one by one: %r", len(rows), e)
                     return await self._one_by_one(db, len(rows))
-            del self._rows[: len(rows)]
+                del self._rows[: len(rows)]  # at once: giving the connection back can still fail
         except Exception as e:
             log.warning("usage flush failed, will retry %d rows: %r", len(self._rows), e)
 
@@ -90,7 +90,12 @@ class UsageWriter:
         self._stop.set()
         if self._task:
             try:
-                await asyncio.wait_for(self._task, CLOSE_SECONDS)  # its last round flushes
+                async with asyncio.timeout(CLOSE_SECONDS):
+                    await self._task
+                    left = -1
+                    while self._rows and len(self._rows) != left:  # rows can arrive during the last flush
+                        left = len(self._rows)
+                        await self.flush()
             except TimeoutError:
                 log.error("the database did not take the last usage rows in %g s", CLOSE_SECONDS)
         if self.dropped or self._rows:

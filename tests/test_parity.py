@@ -205,3 +205,15 @@ async def test_grpc_cancel_closes_upstream(two, mock):
         await call.read()
         call.cancel()
         assert await closed_within(mock, 1) < 1
+
+
+async def test_deeply_nested_json_inside_grpc_is_the_callers_error(two):
+    deep = '{"x":' * 50_000 + "0" + "}" * 50_000
+    async with grpc.aio.insecure_channel(two.grpc) as channel:
+        request = pb.ChatRequest(model="chat", messages=[pb.Message(role="user", text="hi")],
+                                 tools=[pb.Tool(name="f", parameters_json=deep)])  # fmt: skip
+        with pytest.raises(grpc.aio.AioRpcError) as e:
+            await rpc.GatewayServiceStub(channel).CreateChatCompletion(
+                pb.CreateChatCompletionRequest(request=request)
+            )
+    assert e.value.code() is grpc.StatusCode.INVALID_ARGUMENT

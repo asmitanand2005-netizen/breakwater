@@ -27,9 +27,9 @@ from breakwater.telemetry.usage import UsageRow
 
 tracer = trace.get_tracer("breakwater")
 
-# Seconds without a first byte after which a caller giving up says something about the provider.
-# Without streaming the first byte comes only after the whole answer, so silence is normal for longer.
-GAVE_UP_STREAM, GAVE_UP_UNARY = 1.0, 10.0
+GAVE_UP_AFTER = 1.0  # seconds without a first byte; leaving sooner says nothing about the provider
+AVOID_SECONDS = 30.0  # the same time an open breaker would skip it
+MAX_AVOIDED = 10_000
 
 
 @dataclass(slots=True)
@@ -135,6 +135,7 @@ class Gateway:
         self._weight = cost_weight
         self._record = record
         self._budget = retry.RetryBudget()
+        self._avoid: dict[tuple[str, str], float] = {}  # (tenant, deployment): until when
         self._created = int(time.time())
 
     def list_models(self) -> list[tuple[str, int]]:
@@ -204,7 +205,8 @@ class Gateway:
         tokens_in = estimate_input_tokens(req)
         root = trace.set_span_in_context(call.span)
         self._budget.earn()
-        tried: set[str] = set()  # skipped while there is another provider to try
+        # Skipped while there is another provider to try.
+        tried = self._avoided(call.tenant, deployments) if self._avoid else set()
         broken: set[str] = set()  # fatal there: never again for this request
         last: UpstreamError | None = None
         for attempt in range(retry.MAX_ATTEMPTS):
@@ -254,12 +256,12 @@ class Gateway:
                 if e.kind is Kind.RATE_LIMITED and pick(tried | broken) is None:
                     if wait > retry.MAX_WAIT_FOR_RETRY_AFTER:
                         raise
-                    await asyncio.sleep(max(wait, dep.health.limited_until - time.monotonic()))
+                    await asyncio.sleep(wait + 0.002)  # uvloop rounds to milliseconds, sometimes down
                 else:
                     await asyncio.sleep(retry.backoff(attempt))
             except BaseException:
                 permit.release()
-                self._note_given_up(dep, time.perf_counter() - began, bool(req.stream))
+                self._note_given_up(call.tenant, dep, time.perf_counter() - began)
                 span.set_status(Status(StatusCode.ERROR, "cancelled"))
                 span.end()
                 raise
@@ -268,14 +270,20 @@ class Gateway:
         assert last
         raise last
 
-    def _note_given_up(self, dep: Deployment, waited: float, stream: bool) -> None:
-        """The caller left before the first byte: this provider is at least that slow.
+    def _note_given_up(self, tenant: str, dep: Deployment, waited: float) -> None:
+        """The caller left before the first byte. Its next requests try the other providers first.
 
-        It moves traffic away through the latency score. It does not count against the breaker, or one
-        impatient tenant could switch a healthy provider off for everybody.
+        Only this tenant's: callers decide when to leave, so counting it against the provider's health
+        would let one of them switch a provider off for everybody.
         """
-        if waited >= (GAVE_UP_STREAM if stream else GAVE_UP_UNARY):
-            dep.health.ttft.add(waited)
+        if waited >= GAVE_UP_AFTER:
+            if len(self._avoid) >= MAX_AVOIDED:
+                self._avoid.clear()
+            self._avoid[tenant, dep.name] = time.monotonic() + AVOID_SECONDS
+
+    def _avoided(self, tenant: str, deployments: list[Deployment]) -> set[str]:
+        now = time.monotonic()
+        return {d.name for d in deployments if self._avoid.get((tenant, d.name), 0) > now}
 
     def _after_failure(self, e: UpstreamError, dep: Deployment, permit: Permit, attempt: int) -> float | None:
         """Update that deployment's health. Returns how long it asked us to wait, None for "do not retry"."""
