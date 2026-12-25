@@ -34,7 +34,6 @@ caught    src/breakwater/audit/verify.py|report.waiting_minutes = |_ = |tests/te
 caught    src/breakwater/audit/anchor.py|if a.check\(key\):|if True:|tests/test_audit.py -k talk  <- FAILED tests/test_audit.py::test_the_database_cannot_talk_the_publisher_out_of_publishing
 caught    src/breakwater/cli.py|if not anchors:|if False:|tests/test_audit.py -k commands  <- FAILED tests/test_audit.py::test_the_commands
 caught    src/breakwater/guard/pii.py|while name in clean:|while False:|tests/test_mcp.py -k odd_refusals  <- 
-NO MATCH  src/breakwater/audit/anchor.py|"--text", |"--no-patch",|tests/test_audit.py -k ordinary_push
 caught    src/breakwater/audit/verify.py|report.anchored, waiting_since = sequence, None|report.anchored = sequence|tests/test_audit.py -k "never_got or waiting"  <- no tests ran in 0.82s
 caught    src/breakwater/audit/verify.py|if waiting_since and publishing:|if waiting_since and expected:|tests/test_audit.py -k never_got  <- FAILED tests/test_audit.py::test_a_chain_that_never_got_a_head_is_pointed_out
 caught    src/breakwater/audit/verify.py|if waiting_since and publishing:|if waiting_since:|tests/test_audit.py -k never_got  <- FAILED tests/test_audit.py::test_a_chain_that_never_got_a_head_is_pointed_out
@@ -42,7 +41,6 @@ caught    src/breakwater/audit/anchor.py|== "true":|== "":|tests/test_audit.py -
 caught    src/breakwater/cli.py|if r.waiting_minutes > 10:|if False:|tests/test_audit.py -k commands  <- FAILED tests/test_audit.py::test_the_commands
 caught    src/breakwater/mcp/upstream.py|if r\[0\] is not client\}|}|tests/test_mcp.py -k hide_a_crash  <- FAILED tests/test_mcp.py::test_hanging_up_does_not_hide_a_crash
 caught    src/breakwater/mcp/proxy.py|read_body\(receive, MAX_BODY\)|read_body(receive)|tests/test_mcp.py -k cannot_be_logged  <- FAILED tests/test_mcp.py::test_what_cannot_be_logged_is_not_accepted[bad2]
-SURVIVED  src/breakwater/audit/anchor.py|"--full-history", ||tests/test_audit.py -k ordinary_push
 caught    src/breakwater/audit/anchor.py|, RecursionError||tests/test_audit.py -k talk  <- FAILED tests/test_audit.py::test_the_database_cannot_talk_the_publisher_out_of_publishing
 caught    src/breakwater/audit/anchor.py|"--replace", ||tests/test_audit.py -k others_push  <- FAILED tests/test_audit.py::test_publishing_survives_what_others_push[replace_with_file]
 caught    src/breakwater/mcp/upstream.py|                ended\(\)|                pass|tests/test_mcp.py -k without_waiting  <- FAILED tests/test_mcp.py::test_a_dead_server_is_noticed_and_restarted_without_waiting_for_a_call
@@ -54,3 +52,5 @@ caught    src/breakwater/audit/verify.py|except \(ValueError, TypeError, KeyErro
 caught    src/breakwater/mcp/upstream.py|max\(until, now \+ LINGER\)|until|tests/test_mcp.py -k right_after  <- FAILED tests/test_mcp.py::test_a_call_answers_for_a_crash_right_after_it
 caught    src/breakwater/mcp/upstream.py|if client is not self._client:\n            return|if False:\n            return|tests/test_mcp.py -k right_after  <- FAILED tests/test_mcp.py::test_a_call_answers_for_a_crash_right_after_it
 caught    src/breakwater/mcp/upstream.py|if c is client and until > now\}|if c is client}|tests/test_mcp.py -k right_after  <- FAILED tests/test_mcp.py::test_a_call_answers_for_a_crash_right_after_it
+caught    src/breakwater/audit/anchor.py|"--full-history", ||tests/test_audit.py -k ordinary_push  <- FAILED tests/test_audit.py::test_heads_removed_by_an_ordinary_push_still_count
+caught    src/breakwater/audit/anchor.py|"--text",|"--no-color",|tests/test_audit.py -k ordinary_push  <- FAILED tests/test_audit.py::test_heads_removed_by_an_ordinary_push_still_count
