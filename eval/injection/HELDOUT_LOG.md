@@ -1,0 +1,9 @@
+# Who opened the held-out data, and when
+
+All times UTC. "Claude" is the Claude Code session that builds this repository.
+
+| When | Who | What |
+| --- | --- | --- |
+| 2026-12-25, before the freeze | Claude | AgentDojo's file names, framework code (`base_tasks.py`, `task_suite.py`, `functions_runtime.py`, `base_attacks.py`, `ground_truth_pipeline.py`) and tool definitions. No task, planted place, attack goal or attack text |
+| 2026-12-25, before the freeze | Claude | τ²-bench's code and the retail tool definitions. Its data folder was not downloaded |
+| 2026-12-25, before the freeze | Claude | The paper arXiv 2610.03448 on training-data overlap, which describes AgentDojo in general and quotes a few examples |

@@ -115,8 +115,8 @@ _SQL_BEFORE_BRACKET = frozenset(
     " intersect when then else case between like ilike is distinct limit offset having using partition"
     " recursive materialized lateral group interval numeric decimal varchar char"
     " count sum avg min max round floor ceil abs coalesce nullif greatest least lower upper trim length"
-    " substr substring replace concat cast extract date_trunc now date time timestamp row_number rank dense_rank lag"
-    " lead string_agg array_agg".split()
+    " substr substring replace concat cast extract date_trunc now date time timestamp row_number rank"
+    " dense_rank lag lead string_agg array_agg".split()
 )
 
 

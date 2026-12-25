@@ -9,3 +9,4 @@ __pycache__/
 bench/out/
 /var/
 node_modules/
+/results/injection/

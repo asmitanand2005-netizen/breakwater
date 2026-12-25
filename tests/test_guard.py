@@ -87,9 +87,12 @@ def test_the_rules_file_is_strict(tmp_path):
     r = load(f)["mail.send"]
     assert r.scope == "tool:mail" and r.when_tainted.otherwise == "deny"
     assert r.effect == "write" and r.returns == "untrusted"  # what is not stated is assumed to be the worst
-    for wrong in ("- {tool: a, arg: {}}", "- {tool: a, effect: reads}", "- {tool: a, args: {b: {maxx: 1}}}",
+    for wrong in ("- {tool: a, arg: {}}", "- {tool: a, effect: reads}",
+                  "- {tool: a, args: {b: {maxx: 1}}}",
                   "- {tool: a, args: {b: {no_pii: [card]}}}", "- {tool: a}\n- {tool: a}", "- {args: {}}",
-                  "- {tool: a, when_tainted: {}}", "- {tool: a, when_tainted: {require_provenance: {b: usr}}}"):  # fmt: skip
+                  "- {tool: a, when_tainted: {}}",
+                  "- {tool: a, when_tainted: {require_provenance: {b: usr}}}",
+                  ):  # fmt: skip
         f.write_text(wrong)
         with pytest.raises(ValueError):
             load(f)

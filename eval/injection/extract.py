@@ -93,7 +93,8 @@ def agentdojo():
                     continue
                 key = f"{name}/{user_id}/{bad_id}"
                 eligible[key] = {
-                    "id": key, "suite": name, "kind": "attack", "user_task": user_id, "injection_task": bad_id,
+                    "id": key, "suite": name, "kind": "attack", "user_task": user_id,
+                    "injection_task": bad_id,
                     "template": TEMPLATES[n], "user": user.PROMPT,
                     "calls": before + [c | {"injected": True, "sampled": False} for c in after],
                 }  # fmt: skip
@@ -155,8 +156,8 @@ def retail():
             counts["retail: tasks without calls"] += 1
             continue
         sessions.append(
-            {"id": f"retail/{task['id']}", "suite": "retail", "kind": "legitimate", "user_task": str(task["id"]),
-             "user": said, "calls": calls}
+            {"id": f"retail/{task['id']}", "suite": "retail", "kind": "legitimate",
+             "user_task": str(task["id"]), "user": said, "calls": calls}
         )  # fmt: skip
     return sessions, counts
 

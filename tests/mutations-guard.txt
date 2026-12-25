@@ -1,0 +1,29 @@
+src/breakwater/guard/guard.py|if session.taint and rules.effect == "write":|if False:|tests/test_guard.py -k web_taints
+src/breakwater/guard/guard.py|Session\(taint="no session named"\)|Session()|tests/test_guard.py -k without_a_session
+src/breakwater/guard/guard.py|and rules.returns == "untrusted"|and False|tests/test_guard.py -k web_taints
+src/breakwater/guard/guard.py|"arguments" in self._cfg.layers and|False and|tests/test_guard.py -k lift_an_argument
+src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and suspicious:|tests/test_guard.py -k cannot_read
+src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and unreadable:|tests/test_guard.py -k poisoned
+src/breakwater/guard/guard.py|== "trusted" and not suspicious|== "trusted"|tests/test_guard.py -k poisoned
+src/breakwater/guard/guard.py|check.rules.returns == "trusted" and|True and|tests/test_guard.py -k web_taints
+src/breakwater/guard/guard.py|without_echo\(text, arguments\)|text|tests/test_guard.py -k poisoned
+src/breakwater/guard/guard.py|"tool": tool, "args": arguments|"tool": tool|tests/test_guard.py -k one_call_once
+src/breakwater/guard/guard.py|if key and first.seen:|if False:|tests/test_guard.py -k placeholders
+src/breakwater/guard/session.py|getdel|get|tests/test_guard.py -k one_call_once
+src/breakwater/guard/session.py|\(tenant, subject, session\)\)|(tenant, session))|tests/test_guard.py -k other_users
+src/breakwater/guard/session.py|f"\{len\(p\)\}:\{p\}"|p|tests/test_guard.py -k "session"
+src/breakwater/guard/detector.py|truncation=None||tests/test_guard.py -k detector
+src/breakwater/guard/detector.py|if len\(starts\) > MAX_WINDOWS:|if False:|tests/test_guard.py -k detector
+src/breakwater/guard/rules.py|and v not in rule.in_set|and False|tests/test_guard.py
+src/breakwater/guard/rules.py|not in rule.allowed_domains|in ()|tests/test_guard.py
+src/breakwater/guard/rules.py|posixpath.normpath\(v\)|v|tests/test_guard.py
+src/breakwater/guard/rules.py|not abs\(_number\(v\)\) <= rule.max|_number(v) > rule.max|tests/test_guard.py
+src/breakwater/guard/rules.py|<= _SQL_BEFORE_BRACKET|is not None|tests/test_guard.py
+src/breakwater/guard/rules.py|and not _SQL_WRITES.search\(body\)||tests/test_guard.py
+src/breakwater/guard/rules.py|, forbid_unknown_fields=True||tests/test_guard.py -k strict
+src/breakwater/guard/rules.py|return "no provenance rule for this tool"|return None|tests/test_guard.py -k web_taints
+src/breakwater/guard/rules.py|\(\?!\\.\\w\)"|"|tests/test_guard.py
+src/breakwater/mcp/proxy.py|if policy.rules and not self._guard:|if False:|tests/test_guard.py
+src/breakwater/mcp/proxy.py|raise Withheld from e|return result|tests/test_guard.py -k withholds
+src/breakwater/mcp/proxy.py|, RedisError\) as e|) as e|tests/test_guard.py -k no_memory
+src/breakwater/cli.py|raise SystemExit\(f"\{r.tool\} has no argument|print(f"{r.tool} has no argument|tests/test_guard.py

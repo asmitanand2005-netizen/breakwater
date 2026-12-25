@@ -30,6 +30,7 @@ from mcp_types import CallToolResult, ListToolsResult, TextContent, Tool
 
 from breakwater.authz.policy import Policy, approve
 from breakwater.config import GuardConfig
+from breakwater.db import migrate
 from breakwater.guard.rules import load
 from breakwater.guard.session import APPROVAL_KEY, SESSION_KEY, USER_KEY
 from breakwater.mcp.registry import tool_hash
@@ -95,12 +96,15 @@ async def gateway(layers: list[str], detector: str):
     name = f"eval_{secrets.token_hex(6)}"
     admin = await asyncpg.connect(f"{POSTGRES}/test")
     await admin.execute(f"CREATE DATABASE {name}")
+    await migrate(f"{POSTGRES}/{name}")
     os.environ |= {"EVAL_DB": f"{POSTGRES}/{name}", "REDIS_URL": "redis://127.0.0.1:56379"}
     cfg = {
         "providers": {}, "models": {}, "grpc_port": None, "database_url_env": "EVAL_DB",
         "mcp": {
             "resource": RESOURCE, "issuer": issuer, "jwks_url": f"{issuer}/jwks", "rate": 1e6, "burst": 10**6,
-            "servers": {s: {"url": f"http://127.0.0.1:{x.port}/mcp", "timeout": 60} for s, x in stands.items()},
+            "servers": {
+                s: {"url": f"http://127.0.0.1:{x.port}/mcp", "timeout": 60} for s, x in stands.items()
+            },
             "guard": {"layers": layers, "detector_dir": detector},
         },
     }  # fmt: skip
@@ -115,9 +119,9 @@ async def gateway(layers: list[str], detector: str):
 
             def token(suite: str) -> str:
                 now = int(time.time())
-                claims = {"iss": issuer, "aud": RESOURCE, "sub": "ann", "tenant": "eval", "iat": now,
-                          "exp": now + 3600,
-                          "scope": " ".join(f"tool:{suite}.{t.name}" for t in stands[suite].tools)}  # fmt: skip
+                scope = " ".join(f"tool:{suite}.{t.name}" for t in stands[suite].tools)
+                claims = {"iss": issuer, "aud": RESOURCE, "sub": "ann", "tenant": "eval", "scope": scope,
+                          "iat": now, "exp": now + 3600}  # fmt: skip
                 return jwt.encode(claims, key, "RS256", headers={"kid": "k"})
 
             yield gw.url, token, stands, db

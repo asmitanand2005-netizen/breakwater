@@ -91,7 +91,8 @@ A call goes through these checks, in this order. The first that fails ends it:
 4. **Scope.** Each tool has its own, such as `tool:files.read_text_file`. Missing: HTTP 403 that names it.
 5. **Unchanged tool.** Approving stores a hash of the tool's whole definition. If the server later changes the
    description or schema, the tool disappears and calls are refused until someone approves it again.
-6. **Audit log.** The intent is committed before the call. If it cannot be, the call is not made.
+6. **Guard**, if switched on: see [below](#injection-defence).
+7. **Audit log.** The intent is committed before the call. If it cannot be, the call is not made.
 
 The caller's token never goes to a tool server. HTTP servers get their own credential, child processes get only the
 environment variables listed for them, plus HOME, LOGNAME, PATH, SHELL, TERM and USER. A call that fails midway is never repeated: it may already have worked.
@@ -120,6 +121,47 @@ and `verify` warns if rows have waited more than ten minutes for one, going by t
 can rewrite unprotected rows can also change. **The newest rows, up to five
 minutes of them, are not protected yet.** Verify from your own clone: whoever holds the signing key and can force-push
 the repository could replace both. `verify` reads all heads ever committed, so removing lines later hides nothing.
+
+## Injection defence
+
+A web page or a mail can hold instructions for the model. The guard assumes that the model may follow them, and limits
+what that can do. Switch it on with `[mcp.guard]`, run `scripts/detector_model.sh` once, and approve tools with rules:
+
+```yaml
+- tool: mail.send
+  effect: write                     # or read
+  returns: trusted                  # untrusted for tools that return what outsiders wrote
+  args:
+    body: {max_length: 5000, no_pii: [CARD, SECRET]}
+  when_tainted:
+    require_provenance: {to: user}  # or trusted: the user or a trusted tool
+    otherwise: ask_user             # or deny
+```
+
+`breakwater mcp approve mail --tenant acme --rules rules.yaml`. All kinds of rules are listed in
+[guard/rules.py](src/breakwater/guard/rules.py). What is not stated is assumed to be the worst: a write that returns
+untrusted text.
+
+1. **Detector.** A small classifier on the CPU reads every tool result. A suspicious one taints the session.
+2. **Taint.** So does reading anything from an `untrusted` tool. In a tainted session a write is only made if its sensitive
+   arguments stand in the user's own message or in a trusted tool's result. Otherwise the caller gets an error with
+   `decision: ask_user` and an `approval`, which allows exactly this call once.
+3. **Argument rules.** Fixed limits on values, tainted or not.
+
+Results are redacted (keys, cards, Aadhaar, PAN by default) with placeholders that stay the same all session, like `<CARD_1>`.
+
+MCP has no sessions, so your application must send three things in `_meta`: `breakwater/session`,
+`breakwater/userMessage` with what the user typed, and `breakwater/approval` after the user agreed.
+**The guard believes your application.** If the model can write these fields, the guard protects nothing.
+
+What it does not do:
+
+- It does not judge what a text says. A mail to a permitted recipient may still hold false or private things.
+- It does not stop data from leaving through a tool marked `read`, for example in the address of a page to fetch.
+- A value counts as the user's if it stands in their message at all, even as "do not write to eve@x.com".
+- Placeholders are not turned back into values, so a tool that needs the real card number cannot get it from the model.
+- Sessions are forgotten 24 hours after their last call, taint included. Calls without a session name count as tainted.
+- The detector misses attacks and flags some harmless short texts. It is the support, not the wall.
 
 ## Limitations
 
