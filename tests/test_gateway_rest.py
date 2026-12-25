@@ -227,7 +227,12 @@ async def test_nonsense_retry_after(two, mock, value):
 
 
 async def test_deeply_nested_body_is_a_400(two, mock):
-    async with mock.http.post(f"{two.url}/v1/chat/completions", data=b'{"messages":' + b"[" * 50_000) as r:
+    # Free-form JSON, so the decoder follows it all the way down instead of stopping at a type error.
+    body = json.dumps(
+        chat_body(tools=[{"type": "function", "function": {"name": "f", "parameters": {"x": 0}}}])
+    )
+    body = body.replace('{"x": 0}', '{"x":' * 50_000 + "0" + "}" * 50_000)
+    async with mock.http.post(f"{two.url}/v1/chat/completions", data=body) as r:
         assert r.status == 400 and "error" in await r.json()
 
 
@@ -238,7 +243,7 @@ async def test_a_bug_still_gets_a_json_answer(two, mock, monkeypatch):
     for stream in (False, True):
         status, body, headers, _ = await ask(two, mock, stream=stream)
         assert status == 500 and json.loads(body)["error"]["code"] == "internal_error"
-        assert b"division" not in body and headers["X-Request-Id"]
+        assert b"division" not in body and headers["X-Request-ID"]
     assert [r.status for r in rows] == ["internal_error"] * 2
 
 

@@ -1,4 +1,11 @@
 All checks passed!
 57 files already formatted
 Success: no issues found in 46 source files
-127 passed in 13.16s
+            assert status == 500 and json.loads(body)["error"]["code"] == "internal_error"
+E           KeyError: 'X-Request-Id'
+tests/test_gateway_rest.py:241: KeyError
+ERROR    breakwater:rest.py:143 request d11c52b17c15c7d79f2bc20cf001d3ee failed
+ZeroDivisionError: division by zero
+1 failed, 144 passed in 15.09s
+make[1]: *** [Makefile:26: test] Error 1
+make: *** [Makefile:28: check] Error 2
