@@ -171,6 +171,7 @@ async def test_rows_waiting_long_for_a_head_are_pointed_out(pool, database, keys
     await rebuild(pool)
     [r] = await verify(database, anchors, public)
     assert r.ok and r.waiting_minutes > 10
+    await chain.append(pool, "a", {"n": 3})  # its head covers the row before it, too
     anchors += await anchor.publish(pool, private, clones[0])
     [r] = await verify(database, anchors, public)
     assert r.ok and r.waiting_minutes == 0
