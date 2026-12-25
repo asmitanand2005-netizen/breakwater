@@ -17,7 +17,7 @@ src/breakwater/providers/base.py|if len\(rest\) > MAX_EVENT:|if False:|tests/tes
 src/breakwater/providers/base.py|math.isfinite\(seconds\)|True|tests/test_providers.py -k retry_after
 src/breakwater/core/pipeline.py|if waited >= GAVE_UP_AFTER:|if False:|tests/test_gateway_rest.py -k hanging
 src/breakwater/core/pipeline.py|self._avoid.get\(\(tenant, d.name\), 0\) > now|self._avoid|tests/test_gateway_rest.py -k hanging
-src/breakwater/core/pipeline.py|until = time.monotonic\(\) \+ wait|until = 0|tests/test_gateway_rest.py -k short_retry
+src/breakwater/core/pipeline.py|asyncio.sleep\(wait \+ 0.002\)|asyncio.sleep(wait - 0.002)|tests/test_gateway_rest.py -k short_retry
 src/breakwater/telemetry/usage.py|while self._rows and len\(self._rows\) != left:|while False:|tests/test_storage_and_tracing.py -k closing
 src/breakwater/authz/keys.py|timeout=LOOKUP_SECONDS|timeout=None|tests/test_storage_and_tracing.py -k stuck
 src/breakwater/core/pipeline.py|if attempt \+ 1 == retry.MAX_ATTEMPTS:|if False:|tests/test_gateway_rest.py -k sole

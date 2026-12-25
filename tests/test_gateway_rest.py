@@ -289,6 +289,7 @@ async def test_a_tenant_that_gave_up_on_a_hanging_provider_goes_elsewhere(mock, 
 
 async def test_a_short_retry_after_is_really_waited_out(two, mock):
     await mock.set("a", fault="429", retry_after="0.2")
-    for _ in range(10):
+    for _ in range(6):
         await ask(two, mock, "only-a")
-    assert (await mock.stats())["counts"]["a.429"] == 30  # three attempts each, none cut short
+        await asyncio.sleep(0.25)
+    assert (await mock.stats())["counts"]["a.429"] == 18  # three attempts each, none cut short

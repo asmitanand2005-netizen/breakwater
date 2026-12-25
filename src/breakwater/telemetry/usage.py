@@ -88,15 +88,15 @@ class UsageWriter:
 
     async def close(self) -> None:
         self._stop.set()
-        if self._task:
-            try:
-                async with asyncio.timeout(CLOSE_SECONDS):
+        try:
+            async with asyncio.timeout(CLOSE_SECONDS):
+                if self._task:
                     await self._task
-                    left = -1
-                    while self._rows and len(self._rows) != left:  # rows can arrive during the last flush
-                        left = len(self._rows)
-                        await self.flush()
-            except TimeoutError:
-                log.error("the database did not take the last usage rows in %g s", CLOSE_SECONDS)
+                left = -1
+                while self._rows and len(self._rows) != left:  # rows can arrive during the last flush
+                    left = len(self._rows)
+                    await self.flush()
+        except TimeoutError:
+            log.error("the database did not take the last usage rows in %g s", CLOSE_SECONDS)
         if self.dropped or self._rows:
             log.error("usage rows lost: %d", self.dropped + len(self._rows))
