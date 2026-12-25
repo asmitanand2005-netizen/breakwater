@@ -51,7 +51,7 @@ src/breakwater/guard/rules.py|if len\(value\) > MAX_VALUE:|if False:|tests/test_
 src/breakwater/guard/rules.py|len\(str\(v\)\) > MAX_SCANNED|False|tests/test_guard.py -k many_values
 src/breakwater/guard/rules.py|\(type\(v\), v\): v|v: v|tests/test_guard.py -k argument_rules
 src/breakwater/guard/rules.py|html.unescape\(unquote\(_unescaped\(text\)\)\)|unquote(_unescaped(text))|tests/test_guard.py -k vouch
-src/breakwater/guard/rules.py|Corpus\(\[text, _unescaped\(text\)\]\)|Corpus([text])|tests/test_guard.py -k as_a_whole
+src/breakwater/guard/rules.py|Corpus\(\[_unescaped\(text\)\]\)|Corpus([text])|tests/test_guard.py -k as_a_whole
 src/breakwater/guard/session.py|return bool\(total <= MAX_TOTAL\)|return True|tests/test_guard.py -k limited_amount
 src/breakwater/guard/session.py|if len\(text\) > MAX_CHARS:|if False:|tests/test_guard.py -k limited_amount
 src/breakwater/guard/session.py|await self._redis.sismember\(name, text\) or||tests/test_guard.py -k limited_amount
@@ -60,3 +60,10 @@ src/breakwater/guard/guard.py|if len\(first.seen\) > MAX_PLACEHOLDERS:|if False:
 src/breakwater/guard/guard.py|for b in result.content if b.meta\]|for b in []]|tests/test_guard.py -k wherever
 src/breakwater/guard/guard.py|"who": \[tenant, subject\]|"who": []|tests/test_guard.py -k without_a_name
 src/breakwater/guard/guard.py|if k != SERVER_INFO\}:|}:|tests/test_guard.py -k exactly_what
+src/breakwater/guard/rules.py|Corpus\(\[_unescaped\(text\)\]\)|Corpus([text, _unescaped(text)])|tests/test_guard.py -k line_break
+src/breakwater/guard/rules.py|text.lower\(\)|text.casefold()|tests/test_guard.py -k as_a_whole
+src/breakwater/guard/rules.py|sorted\(results, key=lambda r: r\[1\]\)|list(results)|tests/test_guard.py -k must_be_known
+src/breakwater/guard/rules.py|before > len\(self._sent\)|before > len(self._sent) + 1|tests/test_guard.py -k must_be_known
+src/breakwater/guard/session.py|or await self._redis.scard\(name\) >= MAX_TEXTS||tests/test_guard.py -k limited_number
+src/breakwater/guard/rules.py|MAX_LAYERS = 6|MAX_LAYERS = 2|tests/test_guard.py -k however_the_answer
+src/breakwater/guard/rules.py|return ""  # made|return text  # made|tests/test_guard.py -k searched_quickly

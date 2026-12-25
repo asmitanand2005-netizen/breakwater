@@ -4,6 +4,7 @@ MCP has no sessions any more, so the host application names one in each request'
 trusted to pass on what the user really said. The model is not: it only controls tool arguments.
 """
 
+import asyncio
 import hashlib
 import json
 import secrets
@@ -101,7 +102,7 @@ class SessionStore:
 
     async def add_sent(self, key: str, arguments: Any) -> None:
         """What the model is about to send to a tool. Nothing can be left out here: see add_trusted."""
-        text = "\n".join(str(v) for v in leaves(arguments) if v is not None)
+        text = await asyncio.to_thread(lambda: "\n".join(str(v) for v in leaves(arguments) if v is not None))
         fits = await self._fits(key, "sent", text)
         async with self._redis.pipeline(transaction=True) as p:
             p.rpush(f"{key}:sent", text if fits else TOO_MUCH)

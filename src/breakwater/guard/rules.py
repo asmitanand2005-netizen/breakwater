@@ -93,7 +93,8 @@ def without_rule(rules: Rules, schema: dict[str, Any]) -> list[str]:
 
 # One call must not keep a worker busy for long: what is over these limits is refused, or the user is asked.
 MAX_VALUES = 500  # different ones in one argument
-MAX_VALUE = 2_000  # characters whose origin can be shown
+MAX_VALUE = 1_000  # characters whose origin can be shown
+MAX_LAYERS = 6  # of escapes
 MAX_SCANNED = 100_000
 
 
@@ -197,7 +198,7 @@ _NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?!\w)")
 
 
 def _plain(text: str) -> str:
-    text = re.sub(r"\s+", " ", text.casefold()).strip()
+    text = re.sub(r"\s+", " ", text.lower()).strip()  # casefold would make "ß" the same as "ss"
     return re.sub(r"\bhttps?://", "", text)
 
 
@@ -216,14 +217,22 @@ def _unescaped(text: str) -> str:
             return " " if m[5] in "nrt" else m[5]
         return " " if m[4] else ""
 
+    # Many servers put JSON text into a field of JSON, so there can be several layers.
+    for _ in range(MAX_LAYERS):
+        if (plainer := _ESCAPE.sub(one, text)) == text:
+            break
+        text = plainer
+    else:
+        return ""  # made to be hard to read, so nothing is learnt from it
     # Two \\u for one character come out as halves; this joins them.
-    return _ESCAPE.sub(one, text).encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
 def _whole(text: str) -> str:
     """The neighbours may not extend it: "ann@x.com" is not in "joann@x.com" nor in "ann@x.com.evil.org".
     A full stop only counts as a neighbour when more text follows it directly."""
-    return rf"(?<![\w@+-])(?<!\w\.){re.escape(text)}(?![\w@+-])(?!\.\w)"
+    t = re.escape(text)  # comes first, since a search for plain text is many times faster
+    return rf"{t}(?![\w@+-])(?!\.\w)(?<![\w@+-]{t})(?<!\w\.{t})"
 
 
 def _squeezed(text: str) -> str:
@@ -256,8 +265,7 @@ class Corpus:
         if len(value) > MAX_VALUE:
             return False
         wanted = _plain(value).rstrip("/")
-        # The first test is only for speed.
-        return wanted != "" and wanted in self._text and re.search(_whole(wanted), self._text) is not None
+        return wanted != "" and re.search(_whole(wanted), self._text) is not None
 
     def hints_at(self, value: Any) -> bool:
         """Like contains, but also if it is written differently: 900 and "900.00", "a b.c" and "ab.c"."""
@@ -288,7 +296,8 @@ class Trusted:
 
     @cached_property
     def _results(self) -> list[tuple[Corpus, int]]:
-        return [(Corpus([text, _unescaped(text)]), before) for text, before in self._given]
+        # Not as it stands: in "Team:\\nann@x.com" that would vouch for nann@x.com as well.
+        return [(Corpus([_unescaped(text)]), before) for text, before in self._given]
 
     @cached_property
     def _sent(self) -> list[_Sent]:

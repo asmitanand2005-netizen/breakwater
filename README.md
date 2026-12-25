@@ -165,7 +165,10 @@ What it does not do:
 - An argument the tool does not declare is refused if the tool has rules. A declared one that no rule mentions is not
   checked; `approve` lists those.
 - It errs on the side of asking: after 200 calls in a session, one with more than 50,000 characters, or 500,000 in all, no new
-  result counts as trusted. So does an argument with more than 500 different values. A user message over 50,000 characters does not count either.
+  result counts as trusted. No origin can be shown for a value over 1,000 characters, or for more than 500 different values
+  in one argument. If an argument has rules, over 500 values are refused outright, and so is a text over 100,000
+  characters under `no_pii`.
+- It reads backslashes in trusted results as escapes, as in JSON. A value that holds one, like `CORP\tom`, gets a question. A user message over 50,000 characters does not count either.
 - A result over 1,000,000 characters or with more than 5,000 values to redact is withheld. The tool has run by then.
 - Redis holds the sessions. It must not evict keys (`maxmemory-policy noeviction`): a lost taint is a clean session.
 - It does not judge what a text says. A mail to a permitted recipient may still hold false or private things.

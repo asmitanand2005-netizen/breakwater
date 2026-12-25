@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import random
 import time
 import uuid
 from pathlib import Path
@@ -141,6 +142,10 @@ def test_a_value_must_stand_in_the_text_as_a_whole():
         assert Trusted([(answer, 0)]).contains(v), v
     assert Trusted([(folded, 0)]).contains("caf\u00e9 on the corner")
     assert Trusted([(folded, 0)]).contains("eve@evil.org")
+    for v in ("nann@x.com", "u00eb", "00eb"):  # an address that anybody could register
+        assert not Trusted([(answer, 0)]).contains(v), v
+    assert not Trusted([(r'{"q": "\tann@x.com \rbo@x.com"}', 0)]).contains("tann@x.com")
+    assert not Corpus(["ann@strasse.de"]).contains("ann@stra\u00dfe.de")
     longer = Corpus(["joann@x.com, ann@x.com.evil.org, my-ann@x.com"])
     assert not longer.contains("ann@x.com")
 
@@ -174,7 +179,10 @@ def test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote():
 def test_what_was_sent_must_be_known_to_trust_a_result():
     sent = [f"text {i}" for i in range(10)]
     assert Trusted([("eve@evil.org", 10)], sent).contains("eve@evil.org")
-    assert not Trusted([("eve@evil.org", 10)], sent[:5]).contains("eve@evil.org")
+    for known in (5, 9):
+        assert not Trusted([("eve@evil.org", 10)], sent[:known]).contains("eve@evil.org")
+    asked = ["", "eve@evil.org"]
+    assert Trusted([("eve@evil.org", 2), ("eve@evil.org", 1)], asked).contains("eve@evil.org")
 
 
 @pytest.mark.parametrize(
@@ -205,6 +213,34 @@ def test_many_values_are_quick_or_refused():
     assert violation(rules, {"v": list(range(400_000))}) == "v: too many values"
     assert not Corpus(["a" * 3000]).contains("a" * 3000)
     assert violation(load_rules(args={"v": {"no_pii": ["CARD"]}}), {"v": "a" * 100_001})
+    assert time.process_time() - began < 4
+
+
+def test_only_whole_words_have_an_origin_however_the_answer_is_wrapped():
+    """Random names in random answers. Whatever is vouched for must be one of the names itself."""
+    rng = random.Random(7)
+    for _ in range(1500):
+        names = ["".join(rng.choices("nrtub0é", k=rng.randint(2, 5))) + "@x.com" for _ in range(3)]
+        text = "".join(rng.choice(["\n", "\t", " ", '"', "\r\n", ": ", ", "]) + n for n in names)
+        for _ in range(rng.randint(0, 3)):
+            text = json.dumps(rng.choice([{"result": text}, [text], text]), ensure_ascii=rng.random() < 0.5)
+        trusted = Trusted([(text, 1)], [""])
+        assert all(trusted.contains(n) for n in names), (text, names)
+        for n in names:
+            for wrong in ("n" + n, "r" + n, "t" + n, "u00e9" + n, n[1:]):
+                assert wrong in names or not trusted.contains(wrong), (text, wrong)
+            assert not Trusted([(text, 1)], [text]).contains(n)
+            assert not Trusted([(text, 1)], [json.dumps({"q": f"about {n}"})]).contains(n)
+
+
+def test_long_texts_are_searched_quickly():
+    """Ten messages full of a name, and values that nearly stand in them."""
+    began = time.process_time()
+    messages = Corpus([("ann@x.community " * 3000)] * 10)
+    assert not any(messages.contains(f"ann@x.com{'m' * (i % 2)}") for i in range(300))
+    chain = "\\u005c" + "u005c" * 9_000 + "nann@x.com ann@x.com"  # every round uncovers one more escape
+    assert not Trusted([(chain, 0)]).contains("ann@x.com")
+    assert not Trusted([("ann@x.com", 1)], [chain + " ann@x.com"]).contains("ann@x.com")
     assert time.process_time() - began < 4
 
 
@@ -617,6 +653,9 @@ async def test_the_detector_sees_exactly_what_the_tool_said(guarded, monkeypatch
     monkeypatch.setattr(env.app.worker.mcp._guard._detector, "score", score)
     await talk("web")
     assert seen == ["A page about boats."]
+    async with env.client(talk.token) as c:
+        answer = await c.call_tool("toy.web", {}, meta=talk.meta)
+    assert "'toy'" not in str(answer.meta)  # what the detector does not see is not passed on
 
 
 async def test_results_too_big_to_check_are_withheld(guarded):
@@ -634,3 +673,27 @@ async def test_an_approval_without_a_name_for_the_session_still_belongs_to_one_u
     data, _ = await talk.refused("send", to="eve@evil.org", body="hi")
     ben.meta = talk.meta | {APPROVAL_KEY: data["approval"]}
     await ben.refused("send", to="eve@evil.org", body="hi")
+
+
+async def test_a_line_break_in_an_answer_does_not_vouch_for_a_longer_name(guarded):
+    env, talk = guarded
+    (env.state / "contacts").write_text("Team:\nann@x.com")
+    (env.state / "hidden").touch()  # as structured content, which the gateway writes as JSON
+    await talk.env.app.worker.mcp._guard._store.taint(
+        env.app.worker.mcp._guard._store.key("acme", "ann", talk.meta[SESSION_KEY]), "test"
+    )
+    async with env.client(talk.token) as c:
+        await c.call_tool("toy.contacts", {"q": "team"}, meta=talk.meta)
+    (env.state / "hidden").unlink()
+    await talk.refused("send", to="nann@x.com", body="hi")
+    assert await talk("send", to="ann@x.com", body="hi") == "done"
+
+
+async def test_a_session_keeps_a_limited_number_of_messages(guarded, monkeypatch):
+    env, _ = guarded
+    monkeypatch.setattr("breakwater.guard.session.MAX_TEXTS", 3)
+    store = env.app.worker.mcp._guard._store
+    key = store.key("acme", "ann", uuid.uuid4().hex)
+    for i in range(5):
+        await store.add_user(key, f"message {i}")
+    assert len((await store.load(key)).user) == 3
