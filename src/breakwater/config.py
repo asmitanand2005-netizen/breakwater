@@ -4,6 +4,7 @@ import os
 import re
 import tomllib
 from pathlib import Path
+from typing import Literal
 
 import msgspec
 
@@ -64,6 +65,15 @@ class McpServerConfig(Strict):
             raise ValueError("an mcp server needs either command or url")
 
 
+class GuardConfig(Strict):
+    """The injection defence. Left out: off, and tools approved with rules are refused."""
+
+    detector_dir: str = ".tools/detector"  # filled by scripts/detector_model.sh
+    detector_threshold: float = 0.5
+    layers: tuple[Literal["detector", "taint", "arguments"], ...] = ("detector", "taint", "arguments")
+    redact_results: tuple[str, ...] = ("SECRET", "CARD", "AADHAAR", "PAN")  # kinds, see guard/pii.py
+
+
 class McpConfig(Strict):
     resource: str  # this gateway's public MCP address; tokens must be issued for exactly this
     issuer: str
@@ -74,6 +84,7 @@ class McpConfig(Strict):
     rate: float = 50  # requests per second and tenant, over all replicas
     burst: int = 100
     batch: int = 10
+    guard: GuardConfig | None = None
     allowed_origins: list[str] = []  # browser pages that may call the endpoint
 
     def __post_init__(self) -> None:

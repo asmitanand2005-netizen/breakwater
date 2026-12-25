@@ -4,8 +4,24 @@ version = "0.1.0"
 description = "LLM and MCP gateway"
 requires-python = "==3.12.*"
 dependencies = [
-  "aiohttp", "asyncpg", "cryptography", "grpcio", "httptools", "mcp==2.4.1", "msgspec", "opentelemetry-exporter-otlp-proto-http",
-  "opentelemetry-sdk", "protobuf", "pyjwt", "redis", "uvicorn", "uvloop",
+  "aiohttp",
+  "asyncpg",
+  "cryptography",
+  "grpcio",
+  "httptools",
+  "mcp==2.4.1",
+  "msgspec",
+  "onnxruntime>=1.32.0",
+  "opentelemetry-exporter-otlp-proto-http",
+  "opentelemetry-sdk",
+  "presidio-analyzer>=2.2.366",
+  "protobuf",
+  "pyjwt",
+  "pyyaml>=6.0.5",
+  "redis",
+  "tokenizers>=1.0.1",
+  "uvicorn",
+  "uvloop",
 ]
 
 [project.scripts]
@@ -27,6 +43,7 @@ dev = [
     "pytest-timeout>=2.4.0",
     "granian>=2.8.10",
     "httpx>=0.29.0",
+    "types-pyyaml>=6.0.12.20261223",
 ]
 
 [build-system]

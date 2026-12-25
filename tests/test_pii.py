@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from breakwater.guard.pii import Redactor
@@ -12,6 +14,7 @@ def redact(text):
     [
         ("mail ann@example.com now", "mail <EMAIL_1> now"),
         ("4111 1111 1111 1111", "<CARD_1>"),
+        ("GB29NWBK60161331926819", "<IBAN_1>"),
         ("5500-0000-0000-0004.", "<CARD_1>."),
         ("PAN ABCPE1234F", "PAN <PAN_1>"),
         ("+91 98765 43210", "<PHONE_1>"),
@@ -47,7 +50,12 @@ def test_placeholders_are_stable_and_nested_values_are_covered():
                               "ok": 7, "t": True, "<EMAIL_3>": None}  # fmt: skip
 
 
-def test_long_input_is_quick():
+@pytest.mark.timeout(10)
+@pytest.mark.parametrize(
+    "piece", ["a", "1 ", "a.", "@", "a@", "+1 ", "-----BEGIN ", "eyJ", "1-", "GB29", "A1"]
+)
+def test_long_input_is_quick(piece):
     """No pattern may backtrack its way into a stall."""
-    for piece in ("a", "1 ", "a.", "@", "+1 ", "-----BEGIN ", "eyJ", "1-"):
-        redact(piece * 50_000)
+    began = time.process_time()
+    redact(piece * 50_000)
+    assert time.process_time() - began < 2
