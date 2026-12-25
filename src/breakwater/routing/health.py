@@ -83,8 +83,9 @@ class Health:
     def answered(self) -> None:
         self._strikes = 0
 
-    def usable(self, now: float) -> bool:
-        return now >= self.limited_until and self.quota.available() and self.breaker.available()
+    def usable(self, now: float, last_resort: bool = False) -> bool:
+        breaker = self.breaker.passable() if last_resort else self.breaker.available()
+        return now >= self.limited_until and self.quota.available() and breaker
 
     def usable_in(self, now: float) -> float:
         return max(self.limited_until - now, self.breaker.retry_in, self.quota.available_in(), 0.0)

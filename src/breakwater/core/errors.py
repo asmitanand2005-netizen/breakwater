@@ -26,8 +26,8 @@ class UpstreamError(GatewayError):
     ) -> None:  # fmt: skip
         super().__init__(status, code, message, retry_after)
         self.kind, self.upstream_status = kind, upstream_status
-        # Perhaps the request's doing (a very long answer, a flagged prompt), so it must not count against the
-        # provider for everybody.
+        # Perhaps the request's doing (a very long answer, a flagged prompt), so one tenant's
+        # must not count against the provider for everybody. See Permit.suspect.
         self.only_this_tenant = only_this_tenant
 
 

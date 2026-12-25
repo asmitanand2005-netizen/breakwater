@@ -24,6 +24,7 @@ Send = Callable[[dict[str, Any]], Awaitable[None]]
 Authenticate = Callable[[str], Awaitable[str]]
 
 MAX_BODY = 20 * 2**20
+PIECE = 64 * 1024
 WRITE_SECONDS = 30.0  # a client that reads nothing for this long is treated as gone
 JSON = (b"content-type", b"application/json")
 SSE = [(b"content-type", b"text/event-stream; charset=utf-8"), (b"cache-control", b"no-cache")]
@@ -62,7 +63,10 @@ def error_body(e: GatewayError) -> bytes:
 async def reply(send: Send, status: int, body: bytes, headers: list[tuple[bytes, bytes]]) -> None:
     length = (b"content-length", str(len(body)).encode())
     await send({"type": "http.response.start", "status": status, "headers": [JSON, length, *headers]})
-    await _write(send, body, more=False)
+    # In pieces, so that a client that does not read is noticed: a write waits only for the one before it.
+    for at in range(0, len(body), PIECE):
+        await _write(send, body[at : at + PIECE], more=True)
+    await _write(send, b"", more=False)
 
 
 async def _write(send: Send, body: bytes, more: bool) -> None:

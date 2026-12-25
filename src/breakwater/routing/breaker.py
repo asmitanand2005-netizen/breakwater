@@ -9,6 +9,7 @@ WINDOW = 20
 OPEN_AT_FAILURES = 10  # 50% of the window
 OPEN_SECONDS = 30.0
 PROBES = 3
+SUSPECT_TENANTS = 3
 PROBE_WAIT = 5.0  # a probe that takes longer no longer holds up the next one
 
 
@@ -35,9 +36,16 @@ class Permit:
         self._end(True)
 
     def started(self) -> None:
-        """A stream's first chunk is here. Enough for a probe: a long stream must not hold up the recovery."""
-        if self._breaker._state is State.HALF_OPEN:
-            self.ok()
+        """A stream's first chunk is here. Only its end counts as a success, since it can still break off."""
+        if self._epoch == self._breaker._epoch:
+            self._breaker._streaming = True
+
+    def suspect(self, tenant: str) -> None:
+        """Failed in a way that may be this caller's own doing: a very long answer or a flagged prompt. Counts
+        once several tenants met it without a success in between, so no single one can switch it off."""
+        if not self._done:
+            self._breaker._suspects.add(tenant)
+            self._end(False if len(self._breaker._suspects) >= SUSPECT_TENANTS else None)
 
     def fail(self) -> None:
         self._end(False)
@@ -55,6 +63,8 @@ class Breaker:
         self._opened_at = 0.0
         self._probes_out = self._probes_ok = 0
         self._probed_at = 0.0
+        self._streaming = False  # in this half-open phase a stream has started
+        self._suspects: set[str] = set()
         self._epoch = 0  # bumped on every state change so a late result from before is ignored
 
     @property
@@ -74,8 +84,13 @@ class Breaker:
             and (self._probes_out + self._probes_ok < PROBES or self._clock() - self._probed_at >= PROBE_WAIT)
         )
 
+    def passable(self) -> bool:
+        """Good enough if there is no other provider: it is answering, though no probe has finished yet.
+        Otherwise a few long streams would keep a recovered sole provider closed to everybody."""
+        return self.available() or (self._state is State.HALF_OPEN and self._streaming)
+
     def acquire(self) -> Permit:
-        assert self.available()
+        assert self.passable()
         if self._state is State.HALF_OPEN:
             self._probes_out += 1
             self._probed_at = self._clock()
@@ -85,11 +100,15 @@ class Breaker:
         self._state = state
         self._epoch += 1
         self._window.clear()
+        self._streaming = False
+        self._suspects.clear()
         self._probes_out = self._probes_ok = 0
         if state is State.OPEN:
             self._opened_at = self._clock()
 
     def _record(self, outcome: bool | None, epoch: int) -> None:
+        if outcome:
+            self._suspects.clear()
         if epoch != self._epoch:
             return
         if self._state is State.HALF_OPEN:

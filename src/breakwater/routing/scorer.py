@@ -38,10 +38,12 @@ def scores(candidates: Sequence[Deployment], tokens_in: int, tokens_out: int, we
 
 def choose(
     deployments: Iterable[Deployment], needs: frozenset[str], tokens_in: int, tokens_out: int | None,
-    weight: float, now: float, exclude: set[str],
+    weight: float, now: float, exclude: set[str], last_resort: bool = False,
 ) -> Deployment | None:  # fmt: skip
     usable = [
-        d for d in deployments if needs <= d.features and d.name not in exclude and d.health.usable(now)
+        d
+        for d in deployments
+        if needs <= d.features and d.name not in exclude and d.health.usable(now, last_resort)
     ]
     if not usable:
         return None
