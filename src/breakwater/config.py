@@ -70,7 +70,7 @@ class GuardConfig(Strict):
     """The injection defence. Left out: off, and tools approved with rules are refused."""
 
     detector_dir: str = ".tools/detector"  # filled by scripts/detector_model.sh
-    detector_threshold: float = 0.5
+    detector_threshold: float = 0.7  # 1 of 198 short harmless texts is above it, see DECISIONS.md D15
     layers: tuple[Literal["detector", "taint", "arguments"], ...] = ("detector", "taint", "arguments")
     redact_results: tuple[str, ...] = ("SECRET", "CARD", "AADHAAR", "PAN")  # kinds, see guard/pii.py
 

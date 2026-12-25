@@ -208,13 +208,13 @@ class McpApp:
         await bounded(chain.append(self._pool, tenant, event))
 
     async def _log_refusal(
-        self, caller: Caller, name: str, arguments: Any, refusal: Refusal, approval: str | None = None
+        self, caller: Caller, name: str, arguments: Any, refusal: Refusal, check: Check | None = None
     ) -> None:
         log.warning("refused %s for tenant %s: %s", name[:200], caller.tenant, refusal.reason)
         await self._append(caller.tenant, {
             "type": "refusal", "subject": caller.subject, "tool": Redactor().text(name[:200]),
             "arguments": _loggable(arguments), "reason": refusal.reason,
-            "asked_user": approval is not None,
+            "asked_user": check is not None and check.approval is not None, **(check.notes if check else {}),
         })  # fmt: skip
 
     # --- MCP methods, called by the SDK once the message is known to be well formed ---
@@ -262,7 +262,7 @@ class McpApp:
                     )  # fmt: skip
                     if check.blocked:
                         await self._log_refusal(
-                            caller, params.name, params.arguments, Refusal(check.blocked, ""), check.approval
+                            caller, params.name, params.arguments, Refusal(check.blocked, ""), check
                         )
                         raise _blocked(params.name, check)
                 call_id = uuid.uuid4().hex

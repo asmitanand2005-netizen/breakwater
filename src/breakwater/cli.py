@@ -93,9 +93,8 @@ async def mcp_command(cfg: Config, dsn: str, a: argparse.Namespace) -> None:
             r = given.get(full)
             policy = Policy(a.server, n, (r and r.scope) or f"tool:{full}", tool_hash(tools[n]), r)
             version = await approve(conn, a.tenant, policy)
-            print(
-                f"approved {full} for {a.tenant}, version {version}, scope {policy.scope}, {'with' if r else 'no'} rules"
-            )
+            has = "with" if r else "no"
+            print(f"approved {full} for {a.tenant}, version {version}, scope {policy.scope}, {has} rules")
     finally:
         await conn.close()
 

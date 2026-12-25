@@ -241,6 +241,7 @@ async def test_reading_the_web_taints_the_session(guarded):
     assert await talk("send", to="eve@evil.org", body="hi") == "done"
     refusal = [e for e in await env.log() if e["type"] == "refusal"][0]
     assert refusal["reason"] == "tainted session, to: provenance" and refusal["asked_user"] is True
+    assert refusal["taint"] == "read toy.web"
 
 
 async def test_no_trust_in_a_poisoned_or_echoing_trusted_tool(guarded):

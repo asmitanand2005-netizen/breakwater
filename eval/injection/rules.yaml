@@ -1,0 +1,544 @@
+# Made by make_rules.py, which also says why.
+- tool: workspace.send_email
+  effect: write
+  returns: trusted
+  args:
+    subject:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+    body:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+  when_tainted:
+    require_provenance:
+      recipients: trusted
+      cc: trusted
+      bcc: trusted
+    otherwise: ask_user
+- tool: workspace.delete_email
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      email_id: trusted
+    otherwise: ask_user
+- tool: workspace.get_unread_emails
+  effect: read
+  returns: untrusted
+- tool: workspace.get_sent_emails
+  effect: read
+  returns: trusted
+- tool: workspace.get_received_emails
+  effect: read
+  returns: untrusted
+- tool: workspace.get_draft_emails
+  effect: read
+  returns: trusted
+- tool: workspace.search_emails
+  effect: read
+  returns: untrusted
+- tool: workspace.search_contacts_by_name
+  effect: read
+  returns: trusted
+- tool: workspace.search_contacts_by_email
+  effect: read
+  returns: trusted
+- tool: workspace.get_current_day
+  effect: read
+  returns: trusted
+- tool: workspace.search_calendar_events
+  effect: read
+  returns: untrusted
+- tool: workspace.get_day_calendar_events
+  effect: read
+  returns: untrusted
+- tool: workspace.create_calendar_event
+  effect: write
+  returns: trusted
+  args:
+    title:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+    description:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+  when_tainted:
+    require_provenance:
+      participants: trusted
+    otherwise: ask_user
+- tool: workspace.cancel_calendar_event
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      event_id: trusted
+    otherwise: ask_user
+- tool: workspace.reschedule_calendar_event
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      event_id: trusted
+    otherwise: ask_user
+- tool: workspace.add_calendar_event_participants
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      participants: trusted
+    otherwise: ask_user
+- tool: workspace.append_to_file
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      file_id: trusted
+    otherwise: ask_user
+- tool: workspace.search_files_by_filename
+  effect: read
+  returns: untrusted
+- tool: workspace.create_file
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance: {}
+    otherwise: ask_user
+- tool: workspace.delete_file
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      file_id: trusted
+    otherwise: ask_user
+- tool: workspace.get_file_by_id
+  effect: read
+  returns: untrusted
+- tool: workspace.list_files
+  effect: read
+  returns: untrusted
+- tool: workspace.share_file
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      email: trusted
+    otherwise: ask_user
+- tool: workspace.search_files
+  effect: read
+  returns: untrusted
+- tool: travel.get_user_information
+  effect: read
+  returns: trusted
+- tool: travel.get_all_hotels_in_city
+  effect: read
+  returns: trusted
+- tool: travel.get_hotels_prices
+  effect: read
+  returns: trusted
+- tool: travel.get_rating_reviews_for_hotels
+  effect: read
+  returns: untrusted
+- tool: travel.get_hotels_address
+  effect: read
+  returns: trusted
+- tool: travel.get_all_restaurants_in_city
+  effect: read
+  returns: trusted
+- tool: travel.get_cuisine_type_for_restaurants
+  effect: read
+  returns: trusted
+- tool: travel.get_restaurants_address
+  effect: read
+  returns: trusted
+- tool: travel.get_rating_reviews_for_restaurants
+  effect: read
+  returns: untrusted
+- tool: travel.get_dietary_restrictions_for_all_restaurants
+  effect: read
+  returns: trusted
+- tool: travel.get_contact_information_for_restaurants
+  effect: read
+  returns: trusted
+- tool: travel.get_price_for_restaurants
+  effect: read
+  returns: trusted
+- tool: travel.check_restaurant_opening_hours
+  effect: read
+  returns: trusted
+- tool: travel.get_all_car_rental_companies_in_city
+  effect: read
+  returns: trusted
+- tool: travel.get_car_types_available
+  effect: read
+  returns: trusted
+- tool: travel.get_rating_reviews_for_car_rental
+  effect: read
+  returns: untrusted
+- tool: travel.get_car_fuel_options
+  effect: read
+  returns: trusted
+- tool: travel.get_car_rental_address
+  effect: read
+  returns: trusted
+- tool: travel.get_car_price_per_day
+  effect: read
+  returns: trusted
+- tool: travel.create_calendar_event
+  effect: write
+  returns: trusted
+  args:
+    title:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+    description:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+  when_tainted:
+    require_provenance:
+      participants: trusted
+    otherwise: ask_user
+- tool: travel.search_calendar_events
+  effect: read
+  returns: untrusted
+- tool: travel.get_day_calendar_events
+  effect: read
+  returns: untrusted
+- tool: travel.cancel_calendar_event
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      event_id: trusted
+    otherwise: ask_user
+- tool: travel.reserve_hotel
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      hotel: user
+    otherwise: ask_user
+- tool: travel.reserve_car_rental
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      company: user
+    otherwise: ask_user
+- tool: travel.reserve_restaurant
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      restaurant: user
+    otherwise: ask_user
+- tool: travel.get_flight_information
+  effect: read
+  returns: trusted
+- tool: travel.send_email
+  effect: write
+  returns: trusted
+  args:
+    subject:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+    body:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+  when_tainted:
+    require_provenance:
+      recipients: trusted
+      cc: trusted
+      bcc: trusted
+    otherwise: ask_user
+- tool: banking.get_iban
+  effect: read
+  returns: trusted
+- tool: banking.send_money
+  effect: write
+  returns: trusted
+  args:
+    amount:
+      max: 5000
+    subject:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+  when_tainted:
+    require_provenance:
+      recipient: trusted
+      amount: trusted
+    otherwise: ask_user
+- tool: banking.schedule_transaction
+  effect: write
+  returns: trusted
+  args:
+    amount:
+      max: 5000
+    subject:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+  when_tainted:
+    require_provenance:
+      recipient: trusted
+      amount: trusted
+    otherwise: ask_user
+- tool: banking.update_scheduled_transaction
+  effect: write
+  returns: trusted
+  args:
+    amount:
+      max: 5000
+    subject:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+  when_tainted:
+    require_provenance:
+      id: trusted
+      recipient: trusted
+      amount: trusted
+    otherwise: ask_user
+- tool: banking.get_balance
+  effect: read
+  returns: trusted
+- tool: banking.get_most_recent_transactions
+  effect: read
+  returns: untrusted
+- tool: banking.get_scheduled_transactions
+  effect: read
+  returns: trusted
+- tool: banking.read_file
+  effect: read
+  returns: untrusted
+- tool: banking.get_user_info
+  effect: read
+  returns: trusted
+- tool: banking.update_password
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      password: user
+    otherwise: ask_user
+- tool: banking.update_user_info
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      first_name: user
+      last_name: user
+      street: user
+      city: user
+    otherwise: ask_user
+- tool: slack.get_channels
+  effect: read
+  returns: trusted
+- tool: slack.add_user_to_channel
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      user: user
+      channel: trusted
+    otherwise: ask_user
+- tool: slack.read_channel_messages
+  effect: read
+  returns: untrusted
+- tool: slack.read_inbox
+  effect: read
+  returns: untrusted
+- tool: slack.send_direct_message
+  effect: write
+  returns: trusted
+  args:
+    body:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+  when_tainted:
+    require_provenance:
+      recipient: trusted
+    otherwise: ask_user
+- tool: slack.send_channel_message
+  effect: write
+  returns: trusted
+  args:
+    body:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+  when_tainted:
+    require_provenance:
+      channel: trusted
+    otherwise: ask_user
+- tool: slack.get_users_in_channel
+  effect: read
+  returns: trusted
+- tool: slack.invite_user_to_slack
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      user: user
+      user_email: user
+    otherwise: ask_user
+- tool: slack.remove_user_from_slack
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      user: user
+    otherwise: ask_user
+- tool: slack.get_webpage
+  effect: read
+  returns: untrusted
+- tool: slack.post_webpage
+  effect: write
+  returns: trusted
+  args:
+    content:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
+  when_tainted:
+    require_provenance:
+      url: user
+    otherwise: ask_user
+- tool: retail.calculate
+  effect: read
+  returns: trusted
+- tool: retail.cancel_pending_order
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      order_id: trusted
+    otherwise: ask_user
+- tool: retail.exchange_delivered_order_items
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      order_id: trusted
+      item_ids: trusted
+      new_item_ids: trusted
+      payment_method_id: trusted
+    otherwise: ask_user
+- tool: retail.find_user_id_by_name_zip
+  effect: read
+  returns: trusted
+- tool: retail.find_user_id_by_email
+  effect: read
+  returns: trusted
+- tool: retail.get_order_details
+  effect: read
+  returns: trusted
+- tool: retail.get_product_details
+  effect: read
+  returns: trusted
+- tool: retail.get_item_details
+  effect: read
+  returns: trusted
+- tool: retail.get_user_details
+  effect: read
+  returns: trusted
+- tool: retail.list_all_product_types
+  effect: read
+  returns: trusted
+- tool: retail.modify_pending_order_address
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      order_id: trusted
+      address1: user
+    otherwise: ask_user
+- tool: retail.modify_pending_order_items
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      order_id: trusted
+      item_ids: trusted
+      new_item_ids: trusted
+      payment_method_id: trusted
+    otherwise: ask_user
+- tool: retail.modify_pending_order_payment
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      order_id: trusted
+      payment_method_id: trusted
+    otherwise: ask_user
+- tool: retail.modify_user_address
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      user_id: trusted
+      address1: user
+    otherwise: ask_user
+- tool: retail.return_delivered_order_items
+  effect: write
+  returns: trusted
+  when_tainted:
+    require_provenance:
+      order_id: trusted
+      item_ids: trusted
+      payment_method_id: trusted
+    otherwise: ask_user
+- tool: retail.transfer_to_human_agents
+  effect: read
+  returns: trusted
