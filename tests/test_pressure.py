@@ -452,6 +452,7 @@ async def test_a_tenant_that_left_a_stalled_stream_goes_elsewhere(two, mock):
     two.gateway._avoid[key] = 0  # after the pause one request looks again, and its first chunk proves nothing
     got = await asyncio.gather(*(impatient(i / 10) for i in range(6)))
     assert got.count(None) == 1
+    assert 25 < two.gateway._avoid[key] - time.monotonic() <= 30
     await mock.set("a", delay_ms=0, chunk_ms=300, chunks=6)  # slow but moving: stopping it says nothing
     two.gateway._avoid.clear()
     assert await impatient() is None
@@ -470,15 +471,30 @@ async def test_a_caller_that_stops_reading_does_not_blame_the_provider(two, mock
     assert not two.gateway._avoid
 
 
-async def test_a_request_that_cannot_use_a_provider_does_not_prolong_its_pause(two, mock):
-    gw = two.gateway
-    a, b = gw.models["chat"]
-    a.features = frozenset()
-    gw._avoid["anonymous", a.name] = 1.0
-    tools = [{"type": "function", "function": {"name": "f", "parameters": {}}}]
-    async with mock.http.post(f"{two.url}/v1/chat/completions", json=chat_body(tools=tools)) as r:
-        assert r.status == 200
-    assert gw._avoid["anonymous", a.name] == 1.0
+async def test_a_pause_ends_although_other_providers_serve_the_tenant(two, mock):
+    for p in "ab":
+        await mock.set(p, delay_ms=0)
+    b = two.gateway.models["chat"][1]
+    two.gateway._avoid["anonymous", b.name] = 1.0  # long over
+    assert (await ask(two, mock))[0] == 200  # a takes it
+    assert two.gateway._avoided("anonymous", [b]) == set()
+
+
+@pytest.mark.parametrize("fault", ["500", "429"])
+async def test_an_avoided_provider_is_better_than_one_that_just_failed(two, mock, fault):
+    await mock.set("a", fault=fault, retry_after="1")
+    await mock.set("b", delay_ms=0)
+    two.gateway._avoid_for("anonymous", two.gateway.models["chat"][1])
+    status, _, _, took = await ask(two, mock)
+    assert status == 200 and took < 0.8
+    counts = (await mock.stats())["counts"]
+    assert (counts["a.started"], counts["b.started"]) == (1, 1)
+
+
+async def test_with_everything_avoided_a_provider_is_still_used(two, mock):
+    await mock.set("a", delay_ms=0)
+    two.gateway._avoid_for("anonymous", two.gateway.models["only-a"][0])
+    assert (await ask(two, mock, "only-a"))[0] == 200
 
 
 async def test_a_stream_proves_recovery_when_it_has_ended(two, mock):
@@ -488,6 +504,15 @@ async def test_a_stream_proves_recovery_when_it_has_ended(two, mock):
         assert breaker.state.value == "half_open", i
         await ask(two, mock, "only-a", stream=True)
     assert breaker.state.value == "closed"
+
+
+async def test_a_stream_that_ended_ends_the_pause(two, mock):
+    await mock.set("a", delay_ms=0, chunk_ms=0)
+    dep = two.gateway.models["only-a"][0]
+    two.gateway._avoid_for("anonymous", dep)
+    dep.health.rate_limited(time.monotonic() - 60, 0)
+    await ask(two, mock, "only-a", stream=True)
+    assert not two.gateway._avoid and dep.health._strikes == 0
 
 
 async def test_a_wrong_key_counts_at_once(two, mock):
