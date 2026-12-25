@@ -43,7 +43,7 @@ async def verify_chain(
             return report.fail(a.sequence, f"two different heads were published for row {a.sequence}")
     previous, sequence = GENESIS, 0
     intents: dict[str, None] = {}
-    waiting_since: str | None = None
+    waiting_since: datetime | None = None
     async with db.transaction(isolation="repeatable_read", readonly=True):
         async for row in db.cursor(
             "SELECT sequence, event, previous_hash, row_hash FROM audit_log WHERE chain_id = $1"
@@ -66,17 +66,23 @@ async def verify_chain(
                     )
                 report.anchored, waiting_since = sequence, None
             previous = row["row_hash"]
-            event = json.loads(row["event"])
+            try:
+                event = json.loads(row["event"])
+                time = datetime.fromisoformat(event["time"])
+                kind = event.get("type")
+                call_id = str(event["call_id"]) if kind in ("intent", "result") else ""
+            except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+                return report.fail(sequence, f"row {sequence} is not something the gateway wrote")
             if sequence not in expected and waiting_since is None:
-                waiting_since = event["time"]
-            if event.get("type") == "intent":
-                intents[event["call_id"]] = None
-            elif event.get("type") == "result":
-                intents.pop(event["call_id"], None)
+                waiting_since = time
+            if kind == "intent":
+                intents[call_id] = None
+            elif kind == "result":
+                intents.pop(call_id, None)
         head = await db.fetchrow("SELECT sequence, head_hash FROM audit_head WHERE chain_id = $1", chain)
     report.open_intents = list(intents)
     if waiting_since and publishing:  # also when this chain never got a head
-        waited = datetime.now(UTC) - datetime.fromisoformat(waiting_since)
+        waited = datetime.now(UTC) - waiting_since
         report.waiting_minutes = waited.total_seconds() / 60
     if missing := [s for s in expected if s > sequence]:
         return report.fail(

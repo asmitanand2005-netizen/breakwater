@@ -97,7 +97,7 @@ environment variables listed for them, plus HOME, LOGNAME, PATH, SHELL, TERM and
 
 ```bash
 breakwater mcp tools files                       # read what you are about to approve
-breakwater mcp approve files --tenant acme read_text_file@0123456789abcdef    # the hash shown there
+breakwater mcp approve files --tenant acme read_text_file@<hash>    # the hash shown there
 breakwater audit keygen anchor                   # keep anchor.pem away from the database
 breakwater audit publish --clone ../anchors --key anchor.pem --forever    # signs and pushes every 5 minutes
 breakwater audit verify --clone ../my-own-clone --key anchor.pub.pem      # names the first broken row
@@ -126,8 +126,8 @@ the repository could replace both. `verify` reads all heads ever committed, so r
 - Their memory limit is checked twice a second, so a sudden allocation can overshoot it. They run as the gateway's user,
   without a sandbox: only run servers you would run yourself.
 - All tenants share one process per server and worker. A tenant whose calls take it down 3 times in 10 minutes
-  (`restart_window`) is refused for the rest of that time, and so is anyone who had a call running each of those times, or left one
-  behind less than `timeout` ago.
+  (`restart_window`) is refused for the rest of that time, and so is anyone who each of those times had a call
+  running, had got an answer in the second before, or had hung up less than `timeout` ago: nobody can tell whose call it was.
   After more than `max_restarts` the server stays off for everyone until the window has passed.
 - A server that starts a process in a session of its own escapes the memory limit and the clean-up.
 - An MCP request may be 2 MB at most.

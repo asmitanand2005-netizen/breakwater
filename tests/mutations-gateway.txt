@@ -27,7 +27,7 @@ src/breakwater/core/pipeline.py|await asyncio.sleep\(retry.backoff\(attempt\)\)|
 src/breakwater/core/pipeline.py|self._dep.health.ttft.add\(ttft\)|pass|tests/test_pressure.py -k quick
 src/breakwater/core/pipeline.py|self._budget.earn\(\)|pass|tests/test_pressure.py -k earn
 src/breakwater/core/pipeline.py|self._status, self._asked = "interrupted", None|self._asked = None|tests/test_pressure.py -k interrupted
-src/breakwater/transport/rest.py|if size > MAX_BODY:|if False:|tests/test_pressure.py -k body_size
+src/breakwater/transport/rest.py|if size > most:|if False:|tests/test_pressure.py -k body_size
 src/breakwater/authz/keys.py|if hit and hit\[0\] > time.monotonic\(\):|if hit:|tests/test_pressure.py -k runs_out
 src/breakwater/config.py|d.rpm // cfg.workers if|d.rpm if|tests/test_pressure.py -k split
 src/breakwater/core/pipeline.py|\(broken if e.kind is Kind.FATAL else tried\)|tried|tests/test_pressure.py -k refused_key

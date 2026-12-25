@@ -67,7 +67,7 @@ async def mcp_command(cfg: Config, dsn: str, a: argparse.Namespace) -> None:
     tools = await offered_tools(cfg, a.server)
     if a.mcp == "tools":
         for name, tool in sorted(tools.items()):
-            print(f"{public_name(a.server, name)}  --  approve it as {name}@{tool_hash(tool).hex()[:16]}")
+            print(f"{public_name(a.server, name)}  --  approve it as {name}@{tool_hash(tool).hex()}")
             print(tool.model_dump_json(by_alias=True, exclude_none=True, exclude={"name"}, indent=2))
         return
     names = []
@@ -75,7 +75,7 @@ async def mcp_command(cfg: Config, dsn: str, a: argparse.Namespace) -> None:
         n, at, seen = wanted.partition("@")
         if n not in tools:
             raise SystemExit(f"{a.server} does not offer {n}")
-        if at and (len(seen) < 16 or not tool_hash(tools[n]).hex().startswith(seen)):
+        if at and seen != tool_hash(tools[n]).hex():
             raise SystemExit(f"{n} is not what you looked at: read it again. Nothing was approved")
         names.append(n)
     given = rules.load(a.rules) if a.rules else {}

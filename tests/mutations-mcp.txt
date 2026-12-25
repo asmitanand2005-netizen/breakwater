@@ -37,14 +37,20 @@ src/breakwater/cli.py|if not anchors:|if False:|tests/test_audit.py -k commands
 src/breakwater/audit/verify.py|if waiting_since and publishing:|if waiting_since and expected:|tests/test_audit.py -k never_got
 src/breakwater/audit/verify.py|if waiting_since and publishing:|if waiting_since:|tests/test_audit.py -k never_got
 src/breakwater/audit/verify.py|report.anchored, waiting_since = sequence, None|report.anchored = sequence|tests/test_audit.py -k "never_got or waiting"
-src/breakwater/audit/anchor.py|"--text", |"--no-patch",|tests/test_audit.py -k ordinary_push
+src/breakwater/audit/anchor.py|"--text",|"--no-color",|tests/test_audit.py -k ordinary_push
 src/breakwater/audit/anchor.py|== "true":|== "":|tests/test_audit.py -k ordinary_push
-src/breakwater/audit/anchor.py|await git\(clone, "checkout", "HEAD", "--", FILE\)|pass|tests/test_audit.py -k failed_push
-src/breakwater/audit/anchor.py|"rebase", "--quiet", "--no-fork-point", "@\{upstream\}"|"merge", "--ff-only", "@{upstream}"|tests/test_audit.py -k other_peoples
 src/breakwater/cli.py|if r.waiting_minutes > 10:|if False:|tests/test_audit.py -k commands
-src/breakwater/cli.py|if at and \(len\(seen\)|if seen and (len(seen)|tests/test_mcp.py -k looked_at
-src/breakwater/cli.py|not tool_hash\(tools\[n\]\).hex\(\).startswith\(seen\)|False|tests/test_mcp.py -k looked_at
 src/breakwater/mcp/upstream.py|if r\[0\] is not client\}|}|tests/test_mcp.py -k hide_a_crash
-src/breakwater/mcp/upstream.py|left = True  # hanging|left = False  # hanging|tests/test_mcp.py -k hide_a_crash
 src/breakwater/mcp/proxy.py|read_body\(receive, MAX_BODY\)|read_body(receive)|tests/test_mcp.py -k cannot_be_logged
 src/breakwater/mcp/upstream.py|                ended\(\)|                pass|tests/test_mcp.py -k without_waiting
+src/breakwater/audit/anchor.py|"--full-history", ||tests/test_audit.py -k ordinary_push
+src/breakwater/audit/anchor.py|, RecursionError||tests/test_audit.py -k talk
+src/breakwater/audit/anchor.py|"--replace", ||tests/test_audit.py -k others_push
+src/breakwater/audit/anchor.py|if a not in set\(public\)\] if ours else \[\]|if False] if ours else []|tests/test_audit.py -k others_push
+src/breakwater/cli.py|if at and seen != tool_hash\(tools\[n\]\).hex\(\):|if seen and seen != tool_hash(tools[n]).hex():|tests/test_mcp.py -k looked_at
+src/breakwater/cli.py|if at and seen != tool_hash\(tools\[n\]\).hex\(\):|if False:|tests/test_mcp.py -k looked_at
+src/breakwater/mcp/upstream.py|until = time.monotonic\(\) \+ self._cfg.timeout  # hang|until = 0.0  # hang|tests/test_mcp.py -k hide_a_crash
+src/breakwater/mcp/upstream.py|max\(until, now \+ LINGER\)|until|tests/test_mcp.py -k right_after
+src/breakwater/mcp/upstream.py|if c is client and until > now\}|if c is client}|tests/test_mcp.py -k right_after
+src/breakwater/mcp/upstream.py|if client is not self._client:\n            return|if False:\n            return|tests/test_mcp.py -k right_after
+src/breakwater/audit/verify.py|except \(ValueError, TypeError, KeyError, AttributeError, RecursionError\):|except ZeroDivisionError:|tests/test_audit.py -k may_hold

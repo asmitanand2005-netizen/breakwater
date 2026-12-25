@@ -372,6 +372,26 @@ async def test_one_crash_counts_once_per_tenant(patient_env):
     assert status == 200 and '"2"' in text
 
 
+async def test_a_call_answers_for_a_crash_right_after_it(patient_env):
+    env = patient_env
+    await env.approve("add", "slow")
+    up = env.app.worker.mcp.upstreams["toy"]
+    await env.post(call("toy.add", {"a": 1, "b": 1}), **named("toy.add"))
+    client = up._client
+    up._drop(client)
+    assert {t: len(c) for t, c in up._crashes.items()} == {"acme": 1}
+    await env.post(call("toy.add", {"a": 1, "b": 1}), **named("toy.add"))
+    up._drop(client)  # an old connection: says nothing about the calls on the new one
+    assert up._client is not None and len(up._crashes["acme"]) == 1
+    await asyncio.sleep(1.1)
+    up._drop(up._client)
+    assert len(up._crashes["acme"]) == 1
+    status, _, text = await env.post(call("toy.slow", {"s": 8}), **named("toy.slow"))
+    assert "did not answer within" in text
+    up._drop(up._client)
+    assert len(up._crashes["acme"]) == 2
+
+
 async def test_a_dead_server_is_noticed_and_restarted_without_waiting_for_a_call(patient_env):
     env = patient_env
     await env.approve("slow", "crash")
@@ -515,8 +535,8 @@ async def test_approving_needs_the_tool_that_was_looked_at(env, tmp_path, monkey
         return p.returncode, out.decode()
 
     _, out = await run("tools", "toy")
-    [seen] = re.findall(r"approve it as add@(\w{16})", out)
-    for wrong in ("add@", "add@" + seen[:15], "add@" + "0" * 16):
+    [seen] = re.findall(r"approve it as add@(\w{64})", out)
+    for wrong in ("add@", "add@" + seen[:-1], "add@" + "0" * 64):
         code, out = await run("approve", "toy", "--tenant", "acme", wrong)
         assert code and "Nothing was approved" in out
     async with asyncpg.create_pool(env.dsn, min_size=1, max_size=1) as pool:
