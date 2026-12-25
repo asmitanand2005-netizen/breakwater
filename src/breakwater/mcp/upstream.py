@@ -33,6 +33,7 @@ OLD_SERVER_TTL = 60.0  # servers from before the 2026-07-28 spec do not say how 
 PING_TIMEOUT = 5.0
 CACHED_USERS = 1000
 MAX_PAGES = 100
+LINGER = 1.0  # a call may still take the server down this long after its answer, see launcher.py
 TENANT_CRASHES = 3  # within restart_window, then this server takes no more calls from that tenant for a while
 
 
@@ -81,6 +82,7 @@ class Upstream:
         # Calls the server may be working on: connection, tenant, and until when for those nobody waits for.
         self._running: dict[int, tuple[Client, str, float]] = {}
         self._numbers = itertools.count()
+        self._sweep_at = 0.0
         self._listings: OrderedDict[str | None, _Listing] = OrderedDict()  # None: shared by every user
         self._listing_locks: dict[str, asyncio.Lock] = {}
 
@@ -157,9 +159,8 @@ class Upstream:
         now = time.monotonic()
         tenants = {t for c, t, until in self._running.values() if c is client and until > now}
         self._running = {n: r for n, r in self._running.items() if r[0] is not client}
-        if self._cfg.command:
-            for tenant in tenants:
-                self._crashes.setdefault(tenant, deque()).append(now)
+        for tenant in tenants:
+            self._crashes.setdefault(tenant, deque()).append(now)
 
     async def _connected(self) -> Client:
         if self.gave_up:
@@ -228,25 +229,28 @@ class Upstream:
             )
         client = await self._connected()
         number = next(self._numbers)
-        self._running[number] = (client, tenant, math.inf)
-        left = False
+        if self._cfg.command:
+            self._running[number] = (client, tenant, math.inf)
+        until = 0.0
         try:
             return await client.call_tool(tool, arguments, read_timeout_seconds=self._cfg.timeout)
         except asyncio.CancelledError:
-            left = True  # hanging up does not stop the tool
+            until = time.monotonic() + self._cfg.timeout  # hanging up does not stop the tool
             raise
         except ConnectionClosedError as e:
             self._drop(client)
             raise OutcomeUnknown(f"{self.name} closed the connection during the call") from e
         except RequestTimeoutError as e:
-            left = True
+            until = time.monotonic() + self._cfg.timeout
             await self._restart_if_stuck(client)
             raise OutcomeUnknown(f"{self.name} did not answer within {self._cfg.timeout:g} s") from e
         finally:
-            if self._running.pop(number, None) and left:
-                now = time.monotonic()
+            now = time.monotonic()
+            if self._running.pop(number, None):
+                self._running[number] = (client, tenant, max(until, now + LINGER))
+            if now >= self._sweep_at:
+                self._sweep_at = now + LINGER
                 self._running = {n: r for n, r in self._running.items() if r[2] > now}
-                self._running[number] = (client, tenant, now + self._cfg.timeout)
 
     def _crashed_too_often(self, tenant: str) -> bool:
         """All tenants share the process, so one that keeps crashing it must be stopped before the restart cap

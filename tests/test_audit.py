@@ -1,5 +1,6 @@
 import asyncio
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -134,7 +135,7 @@ async def test_full_rewrite_is_caught_only_by_the_published_head(pool, database,
 
 async def test_the_database_cannot_talk_the_publisher_out_of_publishing(pool, database, keys, clones):
     private, public = keys
-    ours, _ = clones
+    ours, theirs = clones
     await chain.append(pool, "a", {"n": 1})
     await anchor.publish(pool, private, ours)
     await pool.execute(
@@ -144,10 +145,11 @@ async def test_the_database_cannot_talk_the_publisher_out_of_publishing(pool, da
     assert [x.sequence for x in await anchor.publish(pool, private, ours)] == [2]
     # A line somebody else put into the repository does not count as published either.
     other = load_pem_private_key(anchor.new_key_pair()[0], None)
-    with (ours / anchor.FILE).open("a") as f:
-        f.write(chain.canonical_json(vars(anchor.sign(other, "a", 999, "00" * 32))) + "\n")
-        f.write("half a li\n")
-    commit(ours)
+    fetch(theirs)
+    forged = chain.canonical_json(vars(anchor.sign(other, "a", 999, "00" * 32)))
+    nested = '{"x":' * 100_000 + "0" + "}" * 100_000
+    (theirs / anchor.FOLDER / "x.jsonl").write_text(f"{forged}\nhalf a li\n{nested}\n")
+    commit(theirs, push=True)
     await chain.append(pool, "a", {"n": 3})
     assert [x.sequence for x in await anchor.publish(pool, private, ours)] == [3]
     # The same length with another content is published too, so the contradiction is on record.
@@ -196,12 +198,18 @@ async def test_heads_removed_by_an_ordinary_push_still_count(pool, database, key
         await chain.append(pool, "a", {"n": i})
     await anchor.publish(pool, private, ours)
     fetch(theirs)
+    # A branch that never had the file takes the old one over, so nothing on it ever removes a line.
+    branch = (theirs / ".git/HEAD").read_text().strip().removeprefix("ref: refs/heads/")
+    run_git("-C", theirs, "checkout", "-q", "--orphan", "clean")
+    run_git("-C", theirs, "rm", "-rqf", ".")
     (theirs / ".gitattributes").write_text("* binary\n")
-    (theirs / anchor.FILE).write_text("")
-    commit(theirs, push=True)
+    commit(theirs)
+    run_git("-C", theirs, "merge", "-q", "-s", "ours", "--allow-unrelated-histories", "-m", "tidy", branch)
+    run_git("-C", theirs, "push", "-q", "origin", f"HEAD:{branch}")
     await pool.execute("UPDATE audit_log SET event = replace(event, '\"n\":3', '\"n\":9') WHERE sequence = 4")
     await rebuild(pool)
     await anchor.publish(pool, private, ours)  # the new head goes out beside the old one
+    run_git("-C", theirs, "checkout", "-q", branch)
     fetch(theirs)
     anchors, others = anchor.read_anchors(theirs, public)
     assert [a.sequence for a in anchors] == [5, 5] and others == 0
@@ -214,7 +222,22 @@ async def test_heads_removed_by_an_ordinary_push_still_count(pool, database, key
         anchor.read_anchors(shallow, public)
 
 
-async def test_publishing_survives_other_peoples_commits(pool, keys, clones):
+def replace_with_file(clone):
+    shutil.rmtree(clone / anchor.FOLDER)
+    (clone / anchor.FOLDER).write_text("x")
+
+
+def replace_with_link(clone):
+    shutil.rmtree(clone / anchor.FOLDER)
+    (clone / anchor.FOLDER).symlink_to("..")
+
+
+def ignore(clone):
+    (clone / ".gitignore").write_text("*\n")
+
+
+@pytest.mark.parametrize("change", [replace_with_file, replace_with_link, ignore, None])
+async def test_publishing_survives_what_others_push(pool, keys, clones, change):
     private, public = keys
     ours, theirs = clones
     await chain.append(pool, "a", {})
@@ -222,22 +245,36 @@ async def test_publishing_survives_other_peoples_commits(pool, keys, clones):
     fetch(theirs)
     push_url(ours, "--push", "origin", "/nowhere")
     await chain.append(pool, "a", {})
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ValueError):
         await anchor.publish(pool, private, ours)
     push_url(ours, "--delete", "--push", "origin", "/nowhere")
-    (theirs / "README").write_text("hello")
-    commit(theirs, push=True)
+    if change:
+        change(theirs)
+        run_git("-C", theirs, "add", "-Af")
+        commit(theirs, push=True)
+    else:  # a second publisher with the same key
+        assert [a.sequence for a in await anchor.publish(pool, private, theirs)] == [2]
+    (ours / ".git/index.lock").touch()  # left by somebody's interrupted git command
     await chain.append(pool, "a", {})
     await anchor.publish(pool, private, ours)
     fetch(theirs)
-    assert [a.sequence for a in anchor.read_anchors(theirs, public)[0]] == [1, 2, 3]
-    # Somebody who may force-push drops the newest head. Our clone still has it and puts it back.
+    assert {a.sequence for a in anchor.read_anchors(theirs, public)[0]} == {1, 2, 3}
+    # Somebody who may force-push drops the newest heads. Our clone still has them and puts them back.
     run_git("-C", theirs, "reset", "-q", "--hard", "HEAD~1")
     run_git("-C", theirs, "push", "-q", "--force", "origin", "HEAD")
-    await chain.append(pool, "a", {})
-    await anchor.publish(pool, private, ours)
+    assert await anchor.publish(pool, private, ours) == []
     fetch(theirs)
-    assert [a.sequence for a in anchor.read_anchors(theirs, public)[0]] == [1, 2, 3, 4]
+    assert {a.sequence for a in anchor.read_anchors(theirs, public)[0]} == {1, 2, 3}
+
+
+@pytest.mark.parametrize("event", ["{}", '"x"', "no json", '{"time":"yesterday"}'])
+async def test_a_rewritten_row_may_hold_anything(pool, database, event):
+    await chain.append(pool, "a", {})
+    row_hash = chain.next_hash(chain.GENESIS, event)
+    await pool.execute("UPDATE audit_log SET event = $1, row_hash = $2", event, row_hash)
+    await pool.execute("UPDATE audit_head SET head_hash = $1", row_hash)
+    [r] = await verify(database, [], None)
+    assert r.first_bad == 1 and "not something the gateway wrote" in r.problem
 
 
 async def test_truncating_or_dropping_an_anchored_chain_is_caught(pool, database, keys, clones):
@@ -286,7 +323,7 @@ async def test_publishing_goes_on_after_a_failed_push(pool, keys, clones):
     ours, theirs = clones
     await chain.append(pool, "a", {})
     push_url(ours, "--push", "origin", "/nowhere")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ValueError):
         await anchor.publish(pool, private, ours)
     assert await pool.fetchval("SELECT count(*) FROM audit_anchor") == 0
     push_url(ours, "--delete", "--push", "origin", "/nowhere")
@@ -294,9 +331,6 @@ async def test_publishing_goes_on_after_a_failed_push(pool, keys, clones):
     fetch(theirs)
     assert {x.sequence for x in anchor.read_anchors(theirs, public)[0]} == {1}
     await chain.append(pool, "a", {})
-    with (ours / anchor.FILE).open("a") as f:  # killed between writing the file and committing it
-        head = (await pool.fetchval("SELECT head_hash FROM audit_head")).hex()
-        f.write(chain.canonical_json(vars(anchor.sign(private, "a", 2, head)))[:50])
     await anchor.publish(pool, private, ours)
     fetch(theirs)
     assert {x.sequence for x in anchor.read_anchors(theirs, public)[0]} == {1, 2}
@@ -351,8 +385,7 @@ async def test_the_commands(pool, database, clones, tmp_path, monkeypatch):
     await pool.execute("UPDATE audit_log SET event = replace(event, 'c9', 'c1') WHERE sequence = 2")
     await pool.execute("UPDATE audit_log SET event = $1 WHERE sequence = 4", old)
     await rebuild(pool)
-    with (theirs / anchor.FILE).open("a") as f:
-        f.write("half a li\n")
+    (theirs / anchor.FOLDER / "x").write_text("half a li\n")
     commit(theirs)
     code, out = await run(*check)
     assert code == 0 and "WARNING: row 4 has waited" in out and "WARNING: 1 lines" in out
