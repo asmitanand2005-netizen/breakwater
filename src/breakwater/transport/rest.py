@@ -41,7 +41,7 @@ class ClientGone(Exception):
     pass
 
 
-async def read_body(receive: Receive) -> bytes:
+async def read_body(receive: Receive, most: int = MAX_BODY) -> bytes:
     parts, size = [], 0
     while True:
         m = await receive()
@@ -49,8 +49,8 @@ async def read_body(receive: Receive) -> bytes:
             raise ClientGone
         parts.append(m.get("body", b""))
         size += len(parts[-1])
-        if size > MAX_BODY:
-            raise GatewayError(413, "request_too_large", f"The body may be at most {MAX_BODY} bytes")
+        if size > most:
+            raise GatewayError(413, "request_too_large", f"The body may be at most {most} bytes")
         if not m.get("more_body"):
             return b"".join(parts)
 

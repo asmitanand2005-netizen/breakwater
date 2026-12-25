@@ -1,7 +1,9 @@
 import asyncio
 import contextlib
 import json
+import math
 import os
+import re
 import signal
 import sys
 import time
@@ -342,7 +344,55 @@ async def test_restarts_are_capped(database, tmp_path, monkeypatch):
             assert (await c.list_tools()).tools == []
 
 
-async def test_a_tenant_that_crashes_a_server_is_stopped_before_it_is_off_for_all(env, monkeypatch):
+@pytest.fixture
+async def patient_env(database, tmp_path, monkeypatch):
+    """Waits long enough for a server that restarts for the third time, also on a busy machine."""
+    toy = {"command": [sys.executable, TOY, "stdio", str(tmp_path)], "timeout": 5, "memory_mb": 300,
+           "connect_wait": 40}  # fmt: skip
+    async with environment(database, tmp_path, monkeypatch, server=toy) as e:
+        yield e
+
+
+async def test_one_crash_counts_once_per_tenant(patient_env):
+    env = patient_env
+    await env.approve("crash")
+    await env.approve("slow", "add", tenant="victim")
+    victim = env.token(tenant="victim", sub="bob")
+    slow = [
+        asyncio.create_task(env.post(call("toy.slow", {"s": 4}), token=victim, **named("toy.slow")))
+        for _ in range(3)
+    ]
+    while env.count("calls") < 3:
+        await asyncio.sleep(0.02)
+    await env.post(call("toy.crash"), **named("toy.crash"))
+    assert ["may have taken effect" in (await t)[2] for t in slow] == [True] * 3
+    crashes = env.app.worker.mcp.upstreams["toy"]._crashes
+    assert {t: len(c) for t, c in crashes.items()} == {"acme": 1, "victim": 1}
+    status, _, text = await env.post(call("toy.add", {"a": 1, "b": 1}), token=victim, **named("toy.add"))
+    assert status == 200 and '"2"' in text
+
+
+async def test_hanging_up_does_not_hide_a_crash(patient_env):
+    env = patient_env
+    await env.approve("slow")
+    up = env.app.worker.mcp.upstreams["toy"]
+    task = asyncio.create_task(env.post(call("toy.slow", {"s": 4}), **named("toy.slow")))
+    while env.count("calls") < 1:
+        await asyncio.sleep(0.02)
+    task.cancel()
+    async with asyncio.timeout(5):
+        while not (up._running and all(u < math.inf for *_, u in up._running.values())):
+            await asyncio.sleep(0.02)
+    [(client, tenant, until)] = up._running.values()
+    assert tenant == "acme" and 4 < until - time.monotonic() <= 5
+    up._drop(client)  # what the next caller does when the connection turns out to be dead
+    assert len(up._crashes["acme"]) == 1 and not up._running
+    up._drop(client)
+    assert len(up._crashes["acme"]) == 1
+
+
+async def test_a_tenant_that_crashes_a_server_is_stopped_before_it_is_off_for_all(patient_env):
+    env = patient_env
     await env.approve("crash", "add")
     await env.approve("add", tenant="rival")
     rival = env.token(tenant="rival", sub="bob")
@@ -428,6 +478,35 @@ async def test_what_cannot_be_logged_is_not_accepted(env, bad):
         status, _, _ = await env.post(raw.replace('"a": 1', bad), **version)
         assert status == 400
     assert env.count("calls") == 0
+    status, _, text = await env.post(call("toy.add", {"a": "x" * (2 << 20)}), **named("toy.add"))
+    assert status == 413 and "2097152" in text
+
+
+async def test_approving_needs_the_tool_that_was_looked_at(env, tmp_path, monkeypatch):
+    toy = env.app.worker.mcp._cfg.servers["toy"].command
+    config = tmp_path / "c.toml"
+    config.write_text(
+        'database_url_env = "T_DB"\n[providers]\n[models]\n[mcp]\n'
+        f'resource = "{RESOURCE}"\nissuer = "http://x"\njwks_url = "http://x"\n'
+        f"[mcp.servers.toy]\ncommand = {json.dumps(toy)}\n"
+    )
+
+    async def run(*args):
+        p = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "breakwater.cli", "--config", config, "mcp", *args,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        )  # fmt: skip
+        out, _ = await p.communicate()
+        return p.returncode, out.decode()
+
+    _, out = await run("tools", "toy")
+    [seen] = re.findall(r"approve it as add@(\w{16})", out)
+    for wrong in ("add@", "add@" + seen[:15], "add@" + "0" * 16):
+        code, out = await run("approve", "toy", "--tenant", "acme", wrong)
+        assert code and "Nothing was approved" in out
+    async with asyncpg.create_pool(env.dsn, min_size=1, max_size=1) as pool:
+        assert await pool.fetchval("SELECT count(*) FROM tool_policy") == 0
+    assert (await run("approve", "toy", "--tenant", "acme", f"add@{seen}"))[0] == 0
 
 
 async def test_odd_refusals_are_logged(env):

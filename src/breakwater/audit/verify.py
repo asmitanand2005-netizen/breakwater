@@ -32,7 +32,9 @@ class Report:
         return self
 
 
-async def verify_chain(db: asyncpg.Connection, chain: str, anchors: list[Anchor]) -> Report:
+async def verify_chain(
+    db: asyncpg.Connection, chain: str, anchors: list[Anchor], publishing: bool = True
+) -> Report:
     """anchors must already have good signatures. Reads one consistent snapshot."""
     report = Report(chain)
     expected: dict[int, str] = {}
@@ -73,7 +75,7 @@ async def verify_chain(db: asyncpg.Connection, chain: str, anchors: list[Anchor]
                 intents.pop(event["call_id"], None)
         head = await db.fetchrow("SELECT sequence, head_hash FROM audit_head WHERE chain_id = $1", chain)
     report.open_intents = list(intents)
-    if waiting_since and expected:
+    if waiting_since and publishing:  # also when this chain never got a head
         waited = datetime.now(UTC) - datetime.fromisoformat(waiting_since)
         report.waiting_minutes = waited.total_seconds() / 60
     if missing := [s for s in expected if s > sequence]:
@@ -101,6 +103,6 @@ async def verify(
             for r in await db.fetch("SELECT chain_id FROM audit_head UNION SELECT chain_id FROM audit_log")
         }
         names = [chain] if chain else sorted(found | set(by_chain))
-        return [await verify_chain(db, c, by_chain[c]) for c in names]
+        return [await verify_chain(db, c, by_chain[c], bool(anchors)) for c in names]
     finally:
         await db.close()

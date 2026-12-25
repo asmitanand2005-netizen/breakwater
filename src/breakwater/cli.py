@@ -71,10 +71,10 @@ async def mcp_command(cfg: Config, dsn: str, a: argparse.Namespace) -> None:
         return
     names = []
     for wanted in a.tools or sorted(tools):
-        n, _, seen = wanted.partition("@")
+        n, at, seen = wanted.partition("@")
         if n not in tools:
             raise SystemExit(f"{a.server} does not offer {n}")
-        if seen and (len(seen) < 16 or not tool_hash(tools[n]).hex().startswith(seen)):
+        if at and (len(seen) < 16 or not tool_hash(tools[n]).hex().startswith(seen)):
             raise SystemExit(f"{n} is not what you looked at: read it again. Nothing was approved")
         names.append(n)
     conn = await asyncpg.connect(dsn)
@@ -93,21 +93,29 @@ async def audit_command(dsn: str, a: argparse.Namespace) -> int:
 
     if a.audit == "publish":
         async with asyncpg.create_pool(dsn, min_size=1, max_size=1) as pool:
-            key = anchor.load_private_key(a.key)
+            private = anchor.load_private_key(a.key)
             if a.forever:
-                await anchor.publish_forever(pool, key, a.clone)
-            for x in await anchor.publish(pool, key, a.clone):
+                await anchor.publish_forever(pool, private, a.clone)
+            for x in await anchor.publish(pool, private, a.clone):
                 print(f"published {x.chain} at row {x.sequence}: {x.head}")
         return 0
-    anchors = anchor.read_anchors(a.clone) if a.clone else []
-    if a.clone and not anchors:
-        print(f"FAILED: there are no published heads in {a.clone}")
+    anchors: list[anchor.Anchor] = []
+    key = anchor.load_public_key(a.key) if a.key else None
+    if a.clone and key is None:
+        print("FAILED: published heads prove nothing without --key, the public key they were signed with")
         return 1
-    try:
-        reports = await verify.verify(dsn, anchors, anchor.load_public_key(a.key) if a.key else None, a.chain)
-    except ValueError as e:
-        print(f"FAILED: {e}")
-        return 1
+    if a.clone and key:
+        try:
+            anchors, others = anchor.read_anchors(a.clone, key)
+        except ValueError as e:
+            print(f"FAILED: {e}")
+            return 1
+        if others:
+            print(f"WARNING: {others} lines in {a.clone} were not signed with this key and are ignored")
+        if not anchors:
+            print(f"FAILED: there are no published heads in {a.clone}")
+            return 1
+    reports = await verify.verify(dsn, anchors, key, a.chain)
     if not a.clone:
         print("warning: no published heads given, so a full rewrite of a chain would go unnoticed")
     for r in reports:

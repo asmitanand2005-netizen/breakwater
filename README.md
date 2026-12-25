@@ -112,9 +112,10 @@ leases they hold (5 seconds at most) and then refuse.
 **What the audit log proves.** Changing, removing or reordering rows breaks the chain. Someone with full database
 access can rebuild the whole chain with valid hashes, so the head is signed and pushed to a separate repository every
 five minutes. Rewriting anything older than the last published head is detected,
-and `verify` warns if rows have waited more than ten minutes for one. **The newest rows, up to five
+and `verify` warns if rows have waited more than ten minutes for one, going by the times in the log itself, which whoever
+can rewrite unprotected rows can also change. **The newest rows, up to five
 minutes of them, are not protected yet.** Verify from your own clone: whoever holds the signing key and can force-push
-the repository could replace both.
+the repository could replace both. `verify` reads all heads ever committed, so removing lines later hides nothing.
 
 ## Limitations
 
@@ -122,9 +123,11 @@ the repository could replace both.
 - Their memory limit is checked twice a second, so a sudden allocation can overshoot it. They run as the gateway's user,
   without a sandbox: only run servers you would run yourself.
 - All tenants share one process per server and worker. A tenant whose calls take it down 3 times in 10 minutes
-  (`restart_window`) is refused for the rest of that time, and so is anyone whose calls were cut off each of those times.
+  (`restart_window`) is refused for the rest of that time, and so is anyone who had a call running each of those times, or left one
+  behind less than `timeout` ago.
   After more than `max_restarts` the server stays off for everyone until the window has passed.
 - A server that starts a process in a session of its own escapes the memory limit and the clean-up.
+- An MCP request may be 2 MB at most.
 - The log keeps the caller's name (`sub`) as it is in the token, and only a fingerprint of arguments over 32 KB.
 - MCP resources, prompts, and tools that ask the user something midway are not passed through. Only tools are.
 - Redaction before logging finds emails, cards, Aadhaar, PAN, phone numbers with a country code, and common key formats.
