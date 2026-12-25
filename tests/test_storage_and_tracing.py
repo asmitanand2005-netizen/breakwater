@@ -1,0 +1,113 @@
+"""Key check, usage log and traces against real PostgreSQL and Jaeger (make services)."""
+
+import asyncio
+import secrets
+
+import asyncpg
+import pytest
+
+from bench.count_traces import count
+from breakwater.authz import keys
+from breakwater.db import migrate
+from tests.conftest import chat_body, deployment, provider, run_gateway
+
+
+@pytest.fixture
+async def secured(mock, database, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", database)
+    for p in "ab":
+        await mock.set(p, delay_ms=50, chunk_ms=0, chunks=5)
+    cfg = {
+        "providers": {"a": provider(mock.url, "a"), "b": provider(mock.url, "b")},
+        "models": {"chat": [deployment("a", 1), deployment("b", 2)]},
+        "cost_weight": 1.0, "database_url_env": "DATABASE_URL",
+    }  # fmt: skip
+    pool = await asyncpg.create_pool(database, min_size=1, max_size=2)
+    async with run_gateway(cfg) as g:
+        yield g, pool
+    await pool.close()
+
+
+async def test_migrate_twice_is_harmless(database):
+    assert await migrate(database) == []
+
+
+async def test_keys(secured, mock):
+    g, pool = secured
+    key = await keys.create_key(pool, "acme")
+
+    async def ask(headers):
+        async with mock.http.post(f"{g.url}/v1/chat/completions", json=chat_body(), headers=headers) as r:
+            return r.status
+
+    assert await ask({}) == 401
+    assert await ask({"Authorization": "Bearer bw-wrong"}) == 401
+    assert await ask({"Authorization": f"Bearer {key}"}) == 200
+    assert key.encode() not in b"".join(r["key_hash"] for r in await pool.fetch("SELECT * FROM api_key"))
+    await pool.execute("UPDATE api_key SET revoked_at = now()")
+    assert await ask({"Authorization": f"Bearer {key}"}) == 200  # cached for up to a minute, as documented
+    keys_seen = g.app.worker.rest._authenticate.__self__._cache
+    keys_seen.clear()
+    assert await ask({"Authorization": f"Bearer {key}"}) == 401
+
+
+async def test_usage_rows(secured, mock):
+    g, pool = secured
+    auth = {"Authorization": f"Bearer {await keys.create_key(pool, 'acme')}"}
+    url = f"{g.url}/v1/chat/completions"
+    async with mock.http.post(url, json=chat_body(), headers=auth) as r:
+        rid = r.headers["x-request-id"]
+    async with mock.http.post(url, json=chat_body(stream=True), headers=auth) as r:
+        await r.read()
+    await mock.set("a", fault="400")
+    async with mock.http.post(url, json=chat_body(), headers=auth) as r:
+        assert r.status == 400
+    await asyncio.sleep(1.5)
+    rows = await pool.fetch("SELECT * FROM usage ORDER BY id")
+    assert [(r["status"], r["stream"], r["tokens_in"], r["tokens_out"]) for r in rows] == [
+        ("ok", False, 2, 5), ("ok", True, 2, 5), ("invalid_request_error", False, 0, 0),
+    ]  # fmt: skip
+    first = rows[0]
+    assert (first["request_id"], first["tenant"], first["provider"]) == (rid, "acme", "a")
+    assert first["cost"] == pytest.approx(7e-6)
+    assert 0 <= first["overhead_ms"] < 25  # the mock's 50 ms is not counted as ours
+
+
+async def test_one_request_is_one_connected_trace_in_jaeger(mock):
+    """A failover request: two attempts, all under one root."""
+    from opentelemetry import trace
+
+    await mock.set("a", fault="500")
+    await mock.set("b", delay_ms=0, chunk_ms=0)
+    cfg = {
+        "providers": {"a": provider(mock.url, "a"), "b": provider(mock.url, "b")},
+        "models": {"chat": [deployment("a", 1), deployment("b", 2)]},
+        "cost_weight": 1.0,
+        "tracing": {"endpoint": "http://127.0.0.1:54318"},
+    }
+    trace_id = secrets.token_hex(16)
+    parent = {"traceparent": f"00-{trace_id}-{secrets.token_hex(8)}-01"}
+    async with run_gateway(cfg) as g:
+        async with mock.http.post(
+            f"{g.url}/v1/chat/completions", json=chat_body(stream=True), headers=parent
+        ) as r:
+            assert r.status == 200 and b"[DONE]" in await r.read()
+        await asyncio.to_thread(trace.get_tracer_provider().force_flush)
+    for _ in range(20):
+        async with mock.http.get(f"http://127.0.0.1:56686/api/v3/traces/{trace_id}") as r:
+            if r.status == 200:
+                doc = await r.json()
+                spans = [s for rs in doc["result"]["resourceSpans"] for ss in rs["scopeSpans"] for s in ss["spans"]]
+                if len(spans) >= 7:
+                    break
+        await asyncio.sleep(0.25)
+    names = sorted(s["name"] for s in spans)
+    assert names == ["POST /v1/chat/completions", "authentication", "chat mock", "chat mock", "routing",
+                     "routing", "streaming"]  # fmt: skip
+    root = next(s for s in spans if s["name"].startswith("POST"))
+    assert all(s["parentSpanId"] == root["spanId"] for s in spans if s is not root)
+    failed, good = sorted((s for s in spans if s["name"] == "chat mock"), key=lambda s: s["startTimeUnixNano"])
+    attr = lambda s: {a["key"]: next(iter(a["value"].values())) for a in s["attributes"]}  # noqa: E731
+    assert attr(failed)["error.type"] == "500" and attr(good)["gen_ai.operation.name"] == "chat"
+    assert "gen_ai.response.time_to_first_chunk" in attr(good)
+    assert (await asyncio.to_thread(count, "breakwater", "http://127.0.0.1:56686"))["traces"] >= 1

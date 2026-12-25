@@ -1,0 +1,16 @@
+name: breakwater-test
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment: {POSTGRES_USER: test, POSTGRES_PASSWORD: test, POSTGRES_DB: test}
+    command: ["postgres", "-c", "fsync=off", "-c", "max_connections=300"]  # throwaway data
+    tmpfs: ["/var/lib/postgresql/data"]
+    ports: ["127.0.0.1:55432:5432"]
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "test", "-h", "127.0.0.1"], interval: 1s, retries: 60}
+  redis:
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    ports: ["127.0.0.1:56379:6379"]
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 1s, retries: 60}
+  jaeger:
+    image: jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
+    ports: ["127.0.0.1:56686:16686", "127.0.0.1:54318:4318"]

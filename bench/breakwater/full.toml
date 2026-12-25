@@ -1,0 +1,13 @@
+# Same work as bench/litellm/config.yaml: stored key, usage rows in PostgreSQL, 10% of requests traced.
+workers = 4
+[tracing]
+endpoint = "http://jaeger:4318"
+sample_ratio = 0.1
+[providers.mock]
+kind = "openai_compatible"
+base_url = "http://mock:9000/v1"
+[[models.mock]]
+provider = "mock"
+model = "mock"
+input_price = 0.05
+output_price = 0.08

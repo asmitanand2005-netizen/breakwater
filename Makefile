@@ -11,7 +11,18 @@ lint:
 types:
 	$(UV) run mypy
 
-test:
+proto:            ## regenerate src/breakwater/v1 and lint the contract
+	$(UV) run python -m grpc_tools.protoc -I proto --python_out=src --pyi_out=src --grpc_python_out=src \
+	  proto/breakwater/v1/*.proto
+	docker run --rm -v $(CURDIR)/proto:/w -w /w bufbuild/buf:1.61.0 lint
+
+services:         ## PostgreSQL, Redis and Jaeger for the tests, on 127.0.0.1 only
+	docker compose -f tests/compose.yaml up -d --wait
+
+services-down:
+	docker compose -f tests/compose.yaml down -v
+
+test: services
 	$(UV) run pytest -q
 
 check: ; $(MAKE) -j3 lint types test

@@ -1,0 +1,282 @@
+"""The one path every chat request takes, whichever transport it came in on."""
+
+import asyncio
+import contextlib
+import time
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from msgspec import UNSET
+from opentelemetry import trace
+from opentelemetry.trace import SpanKind, Status, StatusCode
+
+from breakwater.core.errors import GatewayError, Kind, UpstreamError, bad_request
+from breakwater.core.model import (
+    ChatChunk, ChatCompletion, ChatRequest, Usage, estimate_input_tokens, features_needed,
+)  # fmt: skip
+from breakwater.routing import retry
+from breakwater.routing.breaker import Permit
+from breakwater.routing.scorer import Deployment, choose
+from breakwater.telemetry.usage import UsageRow
+
+tracer = trace.get_tracer("breakwater")
+
+
+@dataclass(slots=True)
+class Call:
+    """One request's bookkeeping. The transport creates it, the pipeline fills it in."""
+
+    request_id: str
+    tenant: str
+    span: Any  # the request's root span
+    started: float = field(default_factory=time.perf_counter)
+    upstream_s: float = 0.0  # time spent waiting on providers, including failed tries and backoff
+    deployment: Deployment | None = None
+
+
+class ChatStream:
+    """Chunks of one answer. The first chunk has already arrived, so failover is over.
+
+    Always call close(), even if never iterated: it cancels the upstream call and does the accounting.
+    """
+
+    def __init__(
+        self, gateway: "Gateway", call: Call, req: ChatRequest, dep: Deployment, permit: Permit,
+        first: ChatChunk, rest: AsyncGenerator[ChatChunk], opened: float, span: Any,
+    ) -> None:  # fmt: skip
+        self._gw, self._call, self._req, self._dep, self._permit = gateway, call, req, dep, permit
+        self._next: ChatChunk | None = first
+        self._rest, self._opened, self._attempt_span = rest, opened, span
+        self._span = tracer.start_span("streaming", trace.set_span_in_context(call.span))
+        self._usage: Usage | None = None
+        self._status = "client_closed"  # unless we learn otherwise
+        self._saw_content = False
+        self._closed = False
+
+    def __aiter__(self) -> "ChatStream":
+        return self
+
+    async def __anext__(self) -> ChatChunk:
+        while True:
+            if self._next is not None:
+                chunk, self._next = self._next, None
+            else:
+                try:
+                    chunk = await anext(self._rest)
+                except StopAsyncIteration:
+                    self._status = "ok"
+                    self._permit.ok()
+                    raise
+                except UpstreamError as e:
+                    self._status = "interrupted"
+                    self._permit.fail()
+                    self._span.set_status(Status(StatusCode.ERROR, e.message))
+                    raise
+            if not self._saw_content and any(c.delta.content or c.delta.tool_calls for c in chunk.choices):
+                self._saw_content = True
+                ttft = time.perf_counter() - self._opened
+                self._dep.health.ttft.add(ttft)
+                self._attempt_span.set_attribute("gen_ai.response.time_to_first_chunk", ttft)
+            if chunk.usage:
+                self._usage = chunk.usage
+                if not self._req.wants_usage:
+                    if not chunk.choices:
+                        continue  # we asked for this chunk, the caller did not
+                    chunk.usage = UNSET
+            chunk.model = self._req.model
+            return chunk
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            await self._rest.aclose()
+        finally:
+            self._permit.release()
+            self._gw.finish(self._call, self._dep, self._req, self._usage, self._status, stream=True)
+            _describe_usage(self._attempt_span, self._usage)
+            self._attempt_span.end()
+            self._span.end()
+
+
+def _describe_usage(span: Any, usage: Usage | None) -> None:
+    if usage:
+        span.set_attribute("gen_ai.usage.input_tokens", usage.prompt_tokens)
+        span.set_attribute("gen_ai.usage.output_tokens", usage.completion_tokens)
+
+
+class Gateway:
+    def __init__(
+        self, models: dict[str, list[Deployment]], cost_weight: float, record: Callable[[UsageRow], None]
+    ) -> None:
+        self.models = models
+        self._weight = cost_weight
+        self._record = record
+        self._budget = retry.RetryBudget()
+        self._created = int(time.time())
+
+    def list_models(self) -> list[tuple[str, int]]:
+        return [(name, self._created) for name in sorted(self.models)]
+
+    async def close(self) -> None:
+        for provider in {id(d.provider): d.provider for ds in self.models.values() for d in ds}.values():
+            await provider.close()
+
+    async def complete(self, req: ChatRequest, call: Call) -> ChatCompletion:
+        async def once(dep: Deployment, permit: Permit, span: Any) -> ChatCompletion:
+            reply = await dep.provider.complete(req, dep.model)
+            permit.ok()
+            _describe_usage(span, reply.usage)
+            span.end()
+            return reply
+
+        reply = await self._with_failover(req, call, once)
+        assert call.deployment
+        self.finish(call, call.deployment, req, reply.usage, "ok", stream=False)
+        reply.model = req.model
+        return reply
+
+    async def stream(self, req: ChatRequest, call: Call) -> ChatStream:
+        """Returns once the first chunk is here. Until then failures can still move to another provider."""
+
+        async def once(dep: Deployment, permit: Permit, span: Any) -> ChatStream:
+            opened = time.perf_counter()
+            chunks = dep.provider.stream(req, dep.model)
+            try:
+                first = await anext(chunks, None)
+                if first is None:
+                    raise UpstreamError(Kind.RETRYABLE, f"{dep.provider.name} sent an empty stream")
+            except BaseException:
+                await chunks.aclose()
+                raise
+            return ChatStream(self, call, req, dep, permit, first, chunks, opened, span)
+
+        return await self._with_failover(req, call, once)
+
+    async def _with_failover[T](
+        self, req: ChatRequest, call: Call, once: Callable[[Deployment, Permit, Any], Awaitable[T]]
+    ) -> T:
+        try:
+            return await self._attempts(req, call, once)
+        except asyncio.CancelledError:
+            self.finish(call, call.deployment, req, None, "client_closed", bool(req.stream))
+            raise
+        except GatewayError as e:
+            self.finish(call, call.deployment, req, None, e.code, bool(req.stream))
+            raise
+
+    async def _attempts[T](
+        self, req: ChatRequest, call: Call, once: Callable[[Deployment, Permit, Any], Awaitable[T]]
+    ) -> T:
+        deployments = self.models.get(req.model)
+        if not deployments:
+            raise GatewayError(404, "model_not_found", f"The model {req.model!r} does not exist")
+        if not req.messages:
+            raise bad_request("messages must not be empty")
+        needs = features_needed(req)
+        if not any(needs <= d.features for d in deployments):
+            raise bad_request(f"no provider of {req.model!r} supports: {', '.join(sorted(needs))}")
+        tokens_in = estimate_input_tokens(req)
+        root = trace.set_span_in_context(call.span)
+        self._budget.earn()
+        tried: set[str] = set()  # skipped while there is another provider to try
+        broken: set[str] = set()  # fatal there: never again for this request
+        last: UpstreamError | None = None
+        for attempt in range(retry.MAX_ATTEMPTS):
+            with tracer.start_as_current_span("routing", root) as span:
+                now = time.monotonic()
+                pick = lambda skip: choose(  # noqa: E731
+                    deployments, needs, tokens_in, req.output_limit, self._weight, now, skip  # noqa: B023
+                )  # fmt: skip
+                dep = pick(tried | broken) or (pick(broken) if tried else None)
+                span.set_attribute("breakwater.attempt", attempt + 1)
+                if dep:
+                    span.set_attribute("breakwater.deployment", dep.name)
+            if dep is None:
+                raise last or self._none_usable(deployments, needs)
+            if attempt and not self._budget.spend():
+                assert last
+                raise last
+            call.deployment = dep
+            permit = dep.health.breaker.acquire()
+            dep.health.quota.take()
+            began = time.perf_counter()
+            span = tracer.start_span(f"chat {dep.model}", root, SpanKind.CLIENT)
+            if span.is_recording():
+                span.set_attributes(
+                    {
+                        "gen_ai.operation.name": "chat",
+                        "gen_ai.provider.name": dep.provider.otel_name,
+                        "gen_ai.request.model": dep.model,
+                        "gen_ai.request.stream": bool(req.stream),
+                        "breakwater.provider": dep.provider.name,
+                    }
+                )
+            try:
+                return await once(dep, permit, span)
+            except UpstreamError as e:
+                last = e
+                wait = self._after_failure(e, dep, permit, attempt)
+                span.set_status(Status(StatusCode.ERROR, e.message))
+                span.set_attribute("error.type", str(e.upstream_status or e.code))
+                span.end()
+                if wait is None:
+                    raise
+                (broken if e.kind is Kind.FATAL else tried).add(dep.name)
+                # A rate limit is that provider's problem: only wait it out if there is nowhere else to go.
+                if e.kind is Kind.RATE_LIMITED and pick(tried | broken) is None:
+                    if wait > retry.MAX_WAIT_FOR_RETRY_AFTER:
+                        raise
+                    await asyncio.sleep(max(wait, dep.health.limited_until - time.monotonic()))
+                elif attempt + 1 < retry.MAX_ATTEMPTS:
+                    await asyncio.sleep(retry.backoff(attempt))
+            except BaseException:
+                permit.release()
+                span.set_status(Status(StatusCode.ERROR, "cancelled"))
+                span.end()
+                raise
+            finally:
+                call.upstream_s += time.perf_counter() - began
+        assert last
+        raise last
+
+    def _after_failure(self, e: UpstreamError, dep: Deployment, permit: Permit, attempt: int) -> float | None:
+        """Update that deployment's health. Returns how long it asked us to wait, None for "do not retry"."""
+        if e.kind is Kind.CLIENT_ERROR:
+            permit.release()
+            return None
+        if e.kind is Kind.RATE_LIMITED:
+            permit.release()
+            wait = e.retry_after if e.retry_after is not None else retry.BASE_DELAY * 2**attempt
+            dep.health.limited_until = time.monotonic() + wait
+            return wait
+        permit.fail()
+        if e.retry_after:
+            dep.health.limited_until = time.monotonic() + e.retry_after
+        return 0.0
+
+    def _none_usable(self, deployments: list[Deployment], needs: frozenset[str]) -> GatewayError:
+        now = time.monotonic()
+        soonest = min(d.health.usable_in(now) for d in deployments if needs <= d.features)
+        return GatewayError(503, "no_provider_available", "No provider is available", max(1.0, soonest))
+
+    def finish(
+        self, call: Call, dep: Deployment | None, req: ChatRequest, usage: Usage | None, status: str,
+        stream: bool,
+    ) -> None:  # fmt: skip
+        usage = usage or Usage()
+        total = time.perf_counter() - call.started
+        with contextlib.suppress(Exception):  # accounting must never fail a request
+            self._record(
+                UsageRow(
+                    request_id=call.request_id, tenant=call.tenant, model=req.model,
+                    provider=dep.provider.name if dep else None,
+                    tokens_in=usage.prompt_tokens, tokens_out=usage.completion_tokens,
+                    cost=dep.cost(usage.prompt_tokens, usage.completion_tokens) if dep else 0.0,
+                    # For a stream, upstream_s stops at the first chunk, so overhead is not defined.
+                    overhead_ms=None if stream else max(0.0, total - call.upstream_s) * 1000,
+                    status=status, stream=stream,
+                )
+            )  # fmt: skip

@@ -1,0 +1,11 @@
+# Features off: no key check, database, usage log or tracing.
+workers = 4
+database_url_env = ""
+[providers.mock]
+kind = "openai_compatible"
+base_url = "http://mock:9000/v1"
+[[models.mock]]
+provider = "mock"
+model = "mock"
+input_price = 0.05
+output_price = 0.08
