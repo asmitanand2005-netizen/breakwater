@@ -1,0 +1,22 @@
+caught    src/breakwater/authz/oauth.py|audience=self._audience, issuer=self._issuer,|audience=self._audience,|tests/test_mcp.py -k bad_tokens  <- FAILED tests/test_mcp.py::test_bad_tokens_get_401
+caught    src/breakwater/mcp/proxy.py|if tool_hash\(offered\) != policy.tool_hash:|if False:|tests/test_mcp.py -k changed_description  <- FAILED tests/test_mcp.py::test_a_changed_description_blocks_the_tool_unt
+caught    src/breakwater/mcp/proxy.py|if policy.scope not in caller.scopes:|if False:|tests/test_mcp.py -k missing_scope  <- FAILED tests/test_mcp.py::test_missing_scope_is_a_logged_403
+caught    src/breakwater/mcp/proxy.py|if p.scope in caller.scopes and p.server|if p.server|tests/test_mcp.py -k list_shows  <- FAILED tests/test_mcp.py::test_list_shows_only_what_the_caller_may_use
+caught    src/breakwater/mcp/proxy.py|if tool and tool_hash\(tool\) == p.tool_hash:|if tool:|tests/test_mcp.py -k changed_description  <- FAILED tests/test_mcp.py::test_a_changed_description_blocks_the_tool_unt
+caught    src/breakwater/mcp/proxy.py|refusal = await self._decide\(caller, params.name\)|refusal = None|tests/test_mcp.py -k handler_checks  <- FAILED tests/test_mcp.py::test_the_handler_checks_again_by_itself
+caught    src/breakwater/mcp/proxy.py|"arguments": Redactor\(\).value\(params.arguments\)|"arguments": params.arguments|tests/test_mcp.py -k personal  <- FAILED tests/test_mcp.py::test_personal_data_is_redacted
+caught    src/breakwater/mcp/upstream.py|asked \+ ttl|asked + 9999|tests/test_mcp.py -k ttl  <- FAILED tests/test_mcp.py::test_ttl_zero_is_not_cached_and_ttl_runs_out
+caught    src/breakwater/mcp/upstream.py|key = None if shared else user|key = None|tests/test_mcp.py -k private_lists  <- FAILED tests/test_mcp.py::test_private_lists_are_not_shared_between_users
+caught    src/breakwater/mcp/proxy.py|await asyncio.shield\(writing\)|writing.cancel()|tests/test_mcp.py -k hangs_up  <- FAILED tests/test_mcp.py::test_a_caller_that_hangs_up_still_leaves_a_result
+caught    src/breakwater/mcp/upstream.py|if len\(self._restarts\) > self._cfg.max_restarts:|if False:|tests/test_mcp.py -k capped  <- FAILED tests/test_mcp.py::test_restarts_are_capped
+caught    src/breakwater/mcp/launcher.py|if used > limit:|if False:|tests/test_mcp.py -k memory  <- FAILED tests/test_mcp.py::test_memory_limit
+caught    src/breakwater/limits/lease.lua|math.min\(burst, tokens|math.min(burst * 9, tokens|tests/test_limits.py  <- FAILED tests/test_limits.py::test_four_replicas_stay_within_the_bound[1]
+caught    src/breakwater/limits/lease.lua|tokens = tokens - grant|tokens = tokens|tests/test_limits.py  <- FAILED tests/test_limits.py::test_four_replicas_stay_within_the_bound[1]
+caught    src/breakwater/audit/chain.py| FOR UPDATE||tests/test_audit.py -k concurrent  <- FAILED tests/test_audit.py::test_concurrent_appends_make_one_unbroken_chain
+caught    src/breakwater/audit/verify.py|if next_hash\(previous, row\["event"\]\) != row\["row_hash"\]:|if False:|tests/test_audit.py  <- FAILED tests/test_audit.py::test_verify_names_the_first_broken_row[UPDAT
+caught    src/breakwater/limits/lease.py|while self._leases and self._leases\[0\]\[1\] <= now:|while False:|tests/test_limits.py  <- FAILED tests/test_limits.py::test_leases_expire_and_are_not_spent_late
+caught    src/breakwater/audit/verify.py|if expected\[sequence\] != row\["row_hash"\].hex\(\):|if False:|tests/test_audit.py  <- FAILED tests/test_audit.py::test_full_rewrite_is_caught_only_by_the_published_hea
+caught    src/breakwater/audit/verify.py|if missing := \[s for s in expected if s > sequence\]:|if missing := []:|tests/test_audit.py  <- FAILED tests/test_audit.py::test_truncating_or_dropping_an_anchored_chai
+caught    src/breakwater/audit/verify.py|if key is None or not a.check\(key\):|if False:|tests/test_audit.py  <- FAILED tests/test_audit.py::test_forged_and_contradicting_anchors
+caught    src/breakwater/authz/oauth.py|options=\{|options={"verify_aud": False, |tests/test_mcp.py -k bad_tokens  <- FAILED tests/test_mcp.py::test_bad_tokens_get_401
+caught    src/breakwater/limits/lease.py|want = self._batch\(\) - self.held\(\)|want = self._batch()|tests/test_limits.py  <- FAILED tests/test_limits.py::test_never_holds_more_than_one_batch

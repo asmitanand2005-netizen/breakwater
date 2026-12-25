@@ -8,6 +8,7 @@ import asyncpg
 import pytest
 
 from bench.count_traces import count
+from breakwater import db
 from breakwater.authz import keys
 from breakwater.core.errors import GatewayError
 from breakwater.db import MIGRATIONS, migrate
@@ -216,7 +217,7 @@ async def test_a_connection_lost_after_the_commit_does_not_store_rows_twice(data
 
 async def test_a_stuck_database_does_not_hang_the_key_check(database, monkeypatch):
     """The connection stays open and nothing comes back, so even cancelling the query gets no answer."""
-    monkeypatch.setattr(keys, "LOOKUP_SECONDS", 0.5)
+    monkeypatch.setattr(db, "TIMEOUT_SECONDS", 0.5)
     passing = asyncio.Event()
     passing.set()
     writers = []
@@ -250,16 +251,16 @@ async def test_a_stuck_database_does_not_hang_the_key_check(database, monkeypatc
 
 
 async def test_migrating_a_database_from_before_the_estimates(database):
-    db = await asyncpg.connect(database)
-    await db.execute("DROP TABLE usage, api_key, schema_migration")
+    conn = await asyncpg.connect(database)
+    await conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
     first = (MIGRATIONS / "001_gateway.sql").read_text()
-    await db.execute(first)
-    await db.execute("CREATE TABLE schema_migration (name text PRIMARY KEY)")
-    await db.execute("INSERT INTO schema_migration VALUES ('001_gateway.sql')")
+    await conn.execute(first)
+    await conn.execute("CREATE TABLE schema_migration (name text PRIMARY KEY)")
+    await conn.execute("INSERT INTO schema_migration VALUES ('001_gateway.sql')")
     assert "002_usage_estimates.sql" in await migrate(database)
     async with asyncpg.create_pool(database, min_size=1, max_size=1) as pool:
         w = UsageWriter(pool)
         w.add(row(1))
         await w.close()
         assert await pool.fetchval("SELECT count(*) FROM usage") == 1
-    await db.close()
+    await conn.close()

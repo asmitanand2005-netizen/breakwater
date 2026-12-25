@@ -1,0 +1,26 @@
+src/breakwater/authz/oauth.py|options=\{|options={"verify_aud": False, |tests/test_mcp.py -k bad_tokens
+src/breakwater/authz/oauth.py|audience=self._audience, issuer=self._issuer,|audience=self._audience,|tests/test_mcp.py -k bad_tokens
+src/breakwater/mcp/proxy.py|if policy.scope not in caller.scopes:|if False:|tests/test_mcp.py -k missing_scope
+src/breakwater/mcp/proxy.py|if tool_hash\(offered\) != policy.tool_hash:|if False:|tests/test_mcp.py -k changed_description
+src/breakwater/mcp/proxy.py|if tool and tool_hash\(tool\) == p.tool_hash:|if tool:|tests/test_mcp.py -k changed_description
+src/breakwater/mcp/proxy.py|if p.scope in caller.scopes and p.server|if p.server|tests/test_mcp.py -k list_shows
+src/breakwater/mcp/proxy.py|refusal = await self._decide\(caller, params.name\)|refusal = None|tests/test_mcp.py -k handler_checks
+src/breakwater/mcp/proxy.py|"arguments": Redactor\(\).value\(params.arguments\)|"arguments": params.arguments|tests/test_mcp.py -k personal
+src/breakwater/mcp/proxy.py|await asyncio.shield\(writing\)|writing.cancel()|tests/test_mcp.py -k hangs_up
+src/breakwater/mcp/upstream.py|key = None if shared else user|key = None|tests/test_mcp.py -k private_lists
+src/breakwater/mcp/upstream.py|asked \+ ttl|asked + 9999|tests/test_mcp.py -k ttl
+src/breakwater/mcp/upstream.py|if len\(self._restarts\) > self._cfg.max_restarts:|if False:|tests/test_mcp.py -k capped
+src/breakwater/mcp/launcher.py|if used > limit:|if False:|tests/test_mcp.py -k memory
+src/breakwater/mcp/launcher.py|if os.getppid\(\) != gateway:|if False:|tests/test_mcp.py -k outlive
+src/breakwater/limits/lease.lua|tokens = tokens - grant|tokens = tokens|tests/test_limits.py
+src/breakwater/limits/lease.lua|math.min\(burst, tokens|math.min(burst * 9, tokens|tests/test_limits.py
+src/breakwater/limits/lease.py|want = self._batch\(\) - self.held\(\)|want = self._batch()|tests/test_limits.py
+src/breakwater/limits/lease.py|while self._leases and self._leases\[0\]\[1\] <= now:|while False:|tests/test_limits.py
+src/breakwater/audit/chain.py| FOR UPDATE||tests/test_audit.py -k concurrent
+src/breakwater/audit/verify.py|if next_hash\(previous, row\["event"\]\) != row\["row_hash"\]:|if False:|tests/test_audit.py
+src/breakwater/audit/verify.py|if expected\[sequence\] != row\["row_hash"\].hex\(\):|if False:|tests/test_audit.py
+src/breakwater/audit/verify.py|if missing := \[s for s in expected if s > sequence\]:|if missing := []:|tests/test_audit.py
+src/breakwater/audit/verify.py|if key is None or not a.check\(key\):|if False:|tests/test_audit.py
+src/breakwater/guard/pii.py|if not valid\(value\):|if False:|tests/test_pii.py
+src/breakwater/limits/lease.py|, retry=Retry\(NoBackoff\(\), 0\)||tests/test_limits.py -k redis_down
+src/breakwater/mcp/upstream.py|            self._client = None\n            self._ready.clear\(\)\n            self._broken.set|            self._broken.set|tests/test_mcp.py -k crash

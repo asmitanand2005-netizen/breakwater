@@ -1,0 +1,4 @@
+B=1: 903 admitted in 4.00 s, 226/s, limit 200/s
+.B=10: 939 admitted in 4.00 s, 235/s, limit 200/s
+.B=50: 999 admitted in 4.00 s, 250/s, limit 200/s
+3 passed, 6 deselected in 14.82s
