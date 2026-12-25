@@ -127,7 +127,7 @@ async def audit_command(dsn: str, a: argparse.Namespace) -> int:
             waited = f"{r.waiting_minutes:.0f} minutes"
             print(f"    WARNING: row {r.anchored + 1} has waited {waited} for a published head")
         for call_id in r.open_intents:
-            print(f"    call {call_id} has no result: its outcome is unknown")
+            print(f"    call {ascii(call_id)[1:-1]} has no result: its outcome is unknown")
     return 0 if all(r.ok for r in reports) else 1
 
 
