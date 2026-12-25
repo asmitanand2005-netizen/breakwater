@@ -1,0 +1,23 @@
+SHELL := /bin/bash
+UV := source ./env.sh && uv
+.PHONY: setup check lint types test bench-smoke bench-direct
+
+setup:            ## install the locked environment into the repo
+	$(UV) sync
+
+lint:
+	$(UV) run ruff check && $(UV) run ruff format --check
+
+types:
+	$(UV) run mypy
+
+test:
+	$(UV) run pytest -q
+
+check: ; $(MAKE) -j3 lint types test
+
+bench-smoke:      ## 20 s sanity run, not a result
+	$(UV) run python -m bench.run --targets direct --rates 200 --repeats 1 --warmup 5 --duration 15 --name smoke
+
+bench-direct:     ## harness floor: the full-length protocol against the mock alone
+	$(UV) run python -m bench.run --targets direct --rates 200 --name direct

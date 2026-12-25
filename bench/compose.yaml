@@ -1,0 +1,105 @@
+# One physical core per role (i7-10750H: cpus 2n and 2n+1 are the two threads of core n).
+#   core 0  OS, dockerd, postgres, jaeger     core 1  k6
+#   cores 2-3 the gateway under test (4 vCPU) core 4  mock provider     core 5  TTFT client
+name: breakwater-bench
+
+x-bench: &bench
+  build: {context: .., dockerfile: Dockerfile}
+  image: breakwater:bench
+
+# Same slice of the machine for every gateway: 2 physical cores, 4 threads, 4 workers.
+x-gateway: &gateway
+  cpuset: "4-7"
+  cpus: 4
+  mem_limit: 8g
+  ulimits: {nofile: 65536}
+
+x-tracing: &tracing
+  OTEL_TRACES_SAMPLER: parentbased_traceidratio
+  OTEL_TRACES_SAMPLER_ARG: "0.1"
+
+x-litellm: &litellm
+  <<: *gateway
+  image: ghcr.io/berriai/litellm:v1.115.0@sha256:985c86adab944dc7d8dc88ff8a1b8d325c221b196c965ab1747f29eb5a33fc07
+  volumes: ["./litellm:/cfg:ro"]
+  depends_on:
+    postgres: {condition: service_healthy}
+    jaeger: {condition: service_started}
+  environment: &litellm-env
+    <<: *tracing
+    LITELLM_MASTER_KEY: sk-bench-master
+    LITELLM_SALT_KEY: sk-bench-salt
+    LITELLM_LOG: ERROR
+    LITELLM_MODE: PRODUCTION
+    NUM_WORKERS: "4"
+    CONFIG_FILE_PATH: /cfg/config.yaml
+    DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
+    OTEL_EXPORTER: otlp_http
+    OTEL_ENDPOINT: http://jaeger:4318
+  # Probed quickly at start, then almost never, so probes do not eat the gateway's CPU mid-run.
+  healthcheck: &probe
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4000/health/readiness"]
+    start_period: 180s
+    start_interval: 2s
+    interval: 1h
+
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    cpuset: "0-1"
+    environment: {POSTGRES_USER: bench, POSTGRES_PASSWORD: bench, POSTGRES_DB: bench}
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "bench", "-h", "127.0.0.1"], start_period: 30s, start_interval: 1s, interval: 1h}
+
+  jaeger:
+    image: jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
+    cpuset: "0-1"
+
+  litellm:
+    <<: *litellm
+    command: ["--config", "/cfg/config.yaml", "--port", "4000", "--num_workers", "4"]
+
+  litellm-granian:
+    <<: *litellm
+    command: ["--config", "/cfg/config.yaml", "--port", "4000", "--num_workers", "4", "--run_granian"]
+
+  litellm-gateway:
+    <<: *litellm
+    command: ["gateway"]
+    environment:
+      <<: *litellm-env
+      LITELLM_PGBOUNCER_ENABLED: "true"
+      LITELLM_PGBOUNCER_MAX_DB_CONNECTIONS: "8"
+
+  litellm-bare:
+    <<: *litellm
+    command: ["--config", "/cfg/config-bare.yaml", "--port", "4000", "--num_workers", "4"]
+    depends_on: []
+    environment: {LITELLM_MASTER_KEY: sk-bench-master, LITELLM_LOG: ERROR, LITELLM_MODE: PRODUCTION}
+
+  mock:
+    <<: *bench
+    command: python -m bench.mock_provider.server --workers 2
+    cpuset: "8-9"
+    ulimits: {nofile: 65536}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9000/health')"]
+      start_period: 30s
+      start_interval: 1s
+      interval: 1h
+
+  ttft:
+    <<: *bench
+    profiles: [tools]
+    cpuset: "10-11"
+    user: "${UID_GID:-1000:1000}"
+    volumes: ["./out:/out"]
+    ulimits: {nofile: 65536}
+
+  k6:
+    image: grafana/k6:2.4.0@sha256:3d8e5c7f1d53ec59408c2ffbd9943602a0985ffcbd4a2430ec00f3ffca89796e
+    profiles: [tools]
+    cpuset: "2-3"
+    user: "${UID_GID:-1000:1000}"
+    environment: {GOMAXPROCS: "2"}
+    volumes: ["./k6:/k6:ro", "./out:/out"]
+    ulimits: {nofile: 65536}

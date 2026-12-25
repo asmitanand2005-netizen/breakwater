@@ -1,0 +1,15 @@
+# Features off: no database, usage log or tracing. The key check is the master key only.
+model_list:
+  - model_name: mock
+    litellm_params:
+      model: openai/mock
+      api_base: http://mock:9000/v1
+      api_key: sk-upstream
+litellm_settings:
+  set_verbose: false
+  json_logs: true
+  request_timeout: 600
+router_settings:
+  routing_strategy: simple-shuffle
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
