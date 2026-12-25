@@ -198,7 +198,9 @@ def _extra(part: _Part) -> ExtraContent | None:
 
 class Gemini(HTTPProvider):
     otel_name = "gcp.gemini"
-    supports = frozenset({"tools", "vision", "json_object", "json_schema"})  # no remote image URLs
+    supports = frozenset(
+        {"tools", "vision", "json_object", "json_schema", "penalties"}
+    )  # no remote image URLs
 
     def _headers(self) -> dict[str, str]:
         return {"x-goog-api-key": self._api_key}

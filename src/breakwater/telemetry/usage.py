@@ -3,7 +3,7 @@
 import asyncio
 import contextlib
 import logging
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import asyncpg
 
@@ -11,6 +11,9 @@ log = logging.getLogger("breakwater.usage")
 
 FLUSH_SECONDS = 1.0
 MAX_QUEUED = 100_000
+CLOSE_SECONDS = 10.0
+UNREACHABLE = (OSError, TimeoutError, asyncpg.InterfaceError, asyncpg.PostgresConnectionError,
+               asyncpg.OperatorInterventionError, asyncpg.InsufficientResourcesError)  # fmt: skip
 
 
 class UsageRow(NamedTuple):
@@ -20,6 +23,7 @@ class UsageRow(NamedTuple):
     provider: str | None
     tokens_in: int
     tokens_out: int
+    estimated: bool
     cost: float
     overhead_ms: float | None
     status: str
@@ -33,6 +37,7 @@ class UsageWriter:
         self._pool = pool
         self._rows: list[UsageRow] = []
         self._task: asyncio.Task[None] | None = None
+        self._stop = asyncio.Event()
         self.dropped = 0
 
     def start(self) -> None:
@@ -45,26 +50,48 @@ class UsageWriter:
         self._rows.append(row)
 
     async def _loop(self) -> None:
-        while True:
-            await asyncio.sleep(FLUSH_SECONDS)
+        while not self._stop.is_set():
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._stop.wait(), FLUSH_SECONDS)
             await self.flush()
 
     async def flush(self) -> None:
-        if not self._rows:
+        """Rows leave the queue only once they are stored, so an interrupted flush loses none."""
+        rows = self._rows[:]
+        if not rows:
             return
-        rows, self._rows = self._rows, []
         try:
-            async with self._pool.acquire() as db:
-                await db.copy_records_to_table("usage", records=rows, columns=UsageRow._fields)
-        except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError, TimeoutError) as e:
-            log.warning("usage flush failed, will retry %d rows: %r", len(rows), e)
-            self._rows = (rows + self._rows)[:MAX_QUEUED]
+            async with self._pool.acquire(timeout=5) as db:
+                try:
+                    await db.copy_records_to_table("usage", records=rows, columns=UsageRow._fields)
+                except UNREACHABLE:
+                    raise
+                except Exception as e:
+                    # One value PostgreSQL will not take fails the whole batch. Find it and drop only that.
+                    log.warning("a batch of %d usage rows was refused, storing one by one: %r", len(rows), e)
+                    return await self._one_by_one(db, len(rows))
+            del self._rows[: len(rows)]
+        except Exception as e:
+            log.warning("usage flush failed, will retry %d rows: %r", len(self._rows), e)
+
+    async def _one_by_one(self, db: Any, count: int) -> None:
+        for _ in range(count):
+            row = self._rows[0]
+            try:
+                await db.copy_records_to_table("usage", records=[row], columns=UsageRow._fields)
+            except UNREACHABLE:
+                raise
+            except Exception as e:
+                self.dropped += 1
+                log.error("usage row of request %s dropped: %r", row.request_id, e)
+            del self._rows[0]
 
     async def close(self) -> None:
+        self._stop.set()
         if self._task:
-            self._task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._task
-        await self.flush()
+            try:
+                await asyncio.wait_for(self._task, CLOSE_SECONDS)  # its last round flushes
+            except TimeoutError:
+                log.error("the database did not take the last usage rows in %g s", CLOSE_SECONDS)
         if self.dropped or self._rows:
             log.error("usage rows lost: %d", self.dropped + len(self._rows))

@@ -90,3 +90,10 @@ Each was put to an independent read-only reviewer who was not told the preferred
 - The gateway under test gets 3 physical cores instead of 2 (overrides D1). The other roles must be placed again and recorded.
 - LiteLLM's failure at 50 req/s is diagnosed before any comparison run.
 - If LiteLLM is still unstable, no comparison is published at all (stricter than D8).
+
+## D10. Callers who give up on a hanging provider
+- **Context:** the stage 3 verifier had 120 of 120 requests fail against a hanging provider with a healthy one beside it, because its callers gave up after 2 s and a cancelled call said nothing about health.
+- **Options:** (a) count a cancel after a long wait as a breaker failure (the verifier's suggestion); (b) feed the wait into the latency score; (c) leave it and tell people to lower `first_byte_timeout`.
+- **Choice:** (b), plus the advice from (c). With (a) one tenant could send ten impatient requests and switch a healthy provider off for every tenant for 30 seconds.
+- **Trade-off:** if the hanging provider is far cheaper, or `cost_weight` is near 1, it still wins the score and callers keep waiting until the timeout.
+- **Undo:** `_note_given_up` in `core/pipeline.py`.

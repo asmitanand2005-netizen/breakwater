@@ -59,7 +59,7 @@ class Worker:
 
     async def stop(self) -> None:
         if self._grpc:
-            await self._grpc.stop(grace=5)
+            await self._grpc.stop(grace=30)
         if self.gateway:
             await self.gateway.close()
         if self._usage:

@@ -12,8 +12,9 @@ CREATE TABLE usage (
     tenant      text NOT NULL,
     model       text NOT NULL,
     provider    text,
-    tokens_in   integer NOT NULL,
-    tokens_out  integer NOT NULL,
+    tokens_in   bigint NOT NULL,
+    tokens_out  bigint NOT NULL,
+    estimated   boolean NOT NULL,           -- the provider never told us the token counts
     cost        double precision NOT NULL,  -- dollars at list price
     overhead_ms double precision,           -- null for streams
     status      text NOT NULL,
