@@ -8,11 +8,15 @@ import time
 
 import asyncpg
 import grpc
+import msgspec
 import pytest
 from aiohttp import web
+from opentelemetry import trace
 
 from breakwater.authz import keys
 from breakwater.config import Config, build_models
+from breakwater.core.model import ChatRequest
+from breakwater.core.pipeline import Call
 from breakwater.routing.health import Health
 from breakwater.telemetry.usage import UsageWriter
 from breakwater.v1 import gateway_pb2 as pb
@@ -432,6 +436,66 @@ async def test_refusals_free_the_probe_and_send_the_tenant_elsewhere(mock, fault
                 )
 
 
+async def test_a_tenant_that_left_a_stalled_stream_goes_elsewhere(two, mock):
+    await mock.set("a", fault="hang_mid", fault_after=2, delay_ms=0, chunk_ms=0)
+    await mock.set("b", delay_ms=0, chunk_ms=0)
+
+    async def impatient(after=0.0):
+        await asyncio.sleep(after)
+        with contextlib.suppress(TimeoutError):
+            return (await asyncio.wait_for(ask(two, mock, stream=True), 1.3))[0]
+
+    assert await impatient() is None
+    await asyncio.sleep(0.1)
+    assert [await impatient() for _ in range(5)] == [200] * 5
+    [key] = two.gateway._avoid
+    two.gateway._avoid[key] = 0  # after the pause one request looks again, and its first chunk proves nothing
+    got = await asyncio.gather(*(impatient(i / 10) for i in range(6)))
+    assert got.count(None) == 1
+    await mock.set("a", delay_ms=0, chunk_ms=300, chunks=6)  # slow but moving: stopping it says nothing
+    two.gateway._avoid.clear()
+    assert await impatient() is None
+    await asyncio.sleep(0.1)
+    assert not two.gateway._avoid
+
+
+async def test_a_caller_that_stops_reading_does_not_blame_the_provider(two, mock):
+    await mock.set("a", delay_ms=0, chunk_ms=0)
+    req = msgspec.json.decode(json.dumps(chat_body(stream=True)), type=ChatRequest)
+    stream = await two.gateway.stream(req, Call("r", "ann", trace.INVALID_SPAN))
+    await anext(stream)
+    await anext(stream)
+    await asyncio.sleep(1.1)
+    await stream.close()
+    assert not two.gateway._avoid
+
+
+async def test_a_request_that_cannot_use_a_provider_does_not_prolong_its_pause(two, mock):
+    gw = two.gateway
+    a, b = gw.models["chat"]
+    a.features = frozenset()
+    gw._avoid["anonymous", a.name] = 1.0
+    tools = [{"type": "function", "function": {"name": "f", "parameters": {}}}]
+    async with mock.http.post(f"{two.url}/v1/chat/completions", json=chat_body(tools=tools)) as r:
+        assert r.status == 200
+    assert gw._avoid["anonymous", a.name] == 1.0
+
+
+async def test_a_stream_proves_recovery_when_it_has_ended(two, mock):
+    await mock.set("a", delay_ms=0, chunk_ms=0)
+    breaker = half_open(two.gateway, probes_out=0)
+    for i in range(3):
+        assert breaker.state.value == "half_open", i
+        await ask(two, mock, "only-a", stream=True)
+    assert breaker.state.value == "closed"
+
+
+async def test_a_wrong_key_counts_at_once(two, mock):
+    await mock.set("a", fault="401")
+    await ask(two, mock)
+    assert list(two.gateway.models["only-a"][0].health.breaker._window) == [False]
+
+
 async def test_after_the_pause_one_request_finds_out_for_the_tenant(two, mock):
     gw = two.gateway
     dep = gw.models["chat"][0]
@@ -503,6 +567,13 @@ async def test_overhead_is_in_milliseconds_and_missing_counts_are_estimates(mock
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(ask(g, mock, user="long"), 0.3)
         await asyncio.sleep(0.1)
+        fn = {"id": "c", "type": "function", "function": {"name": "f", "arguments": "x" * 400}}
+        ANSWER["choices"][0]["message"]["tool_calls"] = [fn]
+        try:
+            await ask(g, mock)
+        finally:
+            del ANSWER["choices"][0]["message"]["tool_calls"]
+        assert rows[2].tokens_out == 103
         assert (rows[1].status, rows[1].estimated, rows[1].tokens_in) == ("client_closed", True, 3)
 
 
@@ -521,6 +592,13 @@ async def test_retries_wait_and_successes_earn_them_back(two, mock, monkeypatch)
         await ask(two, mock)
     await mock.set("a", fault="500")
     assert (await ask(two, mock))[0] == 200
+
+
+async def test_going_back_to_a_provider_that_refused_is_a_retry(two, mock):
+    await mock.set("a", fault="429", retry_after="0")
+    two.gateway._budget.balance = 0.0
+    assert (await ask(two, mock, "only-a"))[0] == 429
+    assert (await mock.stats())["counts"]["a.started"] == 1
 
 
 async def test_a_refused_key_is_never_tried_twice(two, mock):

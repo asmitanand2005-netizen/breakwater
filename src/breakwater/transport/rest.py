@@ -41,7 +41,8 @@ class ClientGone(Exception):
     pass
 
 
-async def read_body(receive: Receive, most: int = MAX_BODY) -> bytes:
+async def read_body(receive: Receive, most: int | None = None) -> bytes:
+    most = most or MAX_BODY
     parts, size = [], 0
     while True:
         m = await receive()

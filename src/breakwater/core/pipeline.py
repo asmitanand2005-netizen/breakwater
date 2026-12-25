@@ -27,7 +27,7 @@ from breakwater.telemetry.usage import UsageRow
 
 tracer = trace.get_tracer("breakwater")
 
-GAVE_UP_AFTER = 1.0  # seconds without a first byte; leaving sooner says nothing about the provider
+GAVE_UP_AFTER = 1.0  # seconds of silence; leaving sooner says nothing about the provider
 AVOID_SECONDS = 30.0  # the same time an open breaker would skip it
 MAX_AVOIDED = 10_000
 
@@ -64,6 +64,7 @@ class ChatStream:
         self._status = "client_closed"  # unless we learn otherwise
         self._saw_content = False
         self._received = 0  # characters, to estimate the cost of a stream that ends early
+        self._asked: float | None = None  # when we began to wait for the chunk we have not got yet
         self._closed = False
 
     def __aiter__(self) -> "ChatStream":
@@ -74,14 +75,17 @@ class ChatStream:
             if self._next is not None:
                 chunk, self._next = self._next, None
             else:
+                self._asked = time.perf_counter()
                 try:
                     chunk = await anext(self._rest)
+                    self._asked = None
                 except StopAsyncIteration:
-                    self._status = "ok"
+                    self._status, self._asked = "ok", None
                     self._permit.ok()
+                    self._gw.answered(self._call.tenant, self._dep)
                     raise
                 except UpstreamError as e:
-                    self._status = "interrupted"
+                    self._status, self._asked = "interrupted", None
                     self._permit.fail()
                     self._span.set_status(Status(StatusCode.ERROR, e.message))
                     raise
@@ -111,6 +115,8 @@ class ChatStream:
             await self._rest.aclose()
         finally:
             self._permit.release()
+            if self._asked is not None:
+                self._gw.note_given_up(self._call.tenant, self._dep, time.perf_counter() - self._asked)
             usage = self._usage or Usage(
                 prompt_tokens=estimate_input_tokens(self._req), completion_tokens=self._received // 4 + 1
             )
@@ -154,7 +160,7 @@ class Gateway:
         async def once(dep: Deployment, permit: Permit, span: Any) -> ChatCompletion:
             reply = await dep.provider.complete(req, dep.model)
             permit.ok()
-            self._answered(call.tenant, dep)
+            self.answered(call.tenant, dep)
             _describe_usage(span, reply.usage)
             span.end()
             return reply
@@ -184,7 +190,7 @@ class Gateway:
                 if first is None:
                     raise UpstreamError(Kind.RETRYABLE, f"{dep.provider.name} sent an empty stream")
                 permit.started()
-                self._answered(call.tenant, dep)
+                dep.health.answered()
             except BaseException:
                 await chunks.aclose()
                 raise
@@ -192,7 +198,7 @@ class Gateway:
 
         return await self._with_failover(req, call, once)
 
-    def _answered(self, tenant: str, dep: Deployment) -> None:
+    def answered(self, tenant: str, dep: Deployment) -> None:
         dep.health.answered()
         self._avoid.pop((tenant, dep.name), None)
 
@@ -244,7 +250,7 @@ class Gateway:
         root = trace.set_span_in_context(call.span)
         self._budget.earn()
         # Skipped while there is another provider to try.
-        tried = self._avoided(call.tenant, deployments)
+        tried = self._avoided(call.tenant, [d for d in deployments if needs <= d.features])
         broken: set[str] = set()  # fatal there: never again for this request
         attempted: set[str] = set()
         last: UpstreamError | None = None
@@ -304,7 +310,7 @@ class Gateway:
             except BaseException:
                 call.left_waiting = True
                 permit.release()
-                self._note_given_up(call.tenant, dep, time.perf_counter() - began)
+                self.note_given_up(call.tenant, dep, time.perf_counter() - began)
                 span.set_status(Status(StatusCode.ERROR, "cancelled"))
                 span.end()
                 raise
@@ -313,11 +319,11 @@ class Gateway:
         assert last
         raise last
 
-    def _note_given_up(self, tenant: str, dep: Deployment, waited: float) -> None:
-        """The caller left before the first byte. Its next requests try the other providers first.
+    def note_given_up(self, tenant: str, dep: Deployment, waited: float) -> None:
+        """The caller left while waiting for the first byte or the next one.
 
-        Only this tenant's: callers decide when to leave, so counting it against the provider's health
-        would let one of them switch a provider off for everybody.
+        Its next requests try the other providers first. Only this tenant's: callers decide when to leave,
+        so counting it against the provider's health would let one of them switch it off for everybody.
         """
         if waited >= GAVE_UP_AFTER:
             self._avoid_for(tenant, dep)
