@@ -66,9 +66,7 @@ async def mcp_command(cfg: Config, dsn: str, a: argparse.Namespace) -> None:
     tools = await offered_tools(cfg, a.server)
     if a.mcp == "tools":
         for name, tool in sorted(tools.items()):
-            print(
-                f"{public_name(a.server, name)}  --  to approve it as shown: {name}@{tool_hash(tool).hex()[:16]}"
-            )
+            print(f"{public_name(a.server, name)}  --  approve it as {name}@{tool_hash(tool).hex()[:16]}")
             print(tool.model_dump_json(by_alias=True, exclude_none=True, exclude={"name"}, indent=2))
         return
     names = []

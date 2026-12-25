@@ -364,7 +364,8 @@ async def test_a_tenant_that_crashes_a_server_is_stopped_before_it_is_off_for_al
 
 async def test_a_server_given_up_on_is_tried_again_later(database, tmp_path, monkeypatch):
     flag = tmp_path / "works-now"
-    code = f"import os,sys; os.path.exists({str(flag)!r}) or sys.exit(1); os.execv(sys.executable, {[sys.executable, TOY, 'stdio', str(tmp_path)]!r})"
+    toy = [sys.executable, TOY, "stdio", str(tmp_path)]
+    code = f"import os,sys; os.path.exists({str(flag)!r}) or sys.exit(1); os.execv(sys.executable, {toy!r})"
     server = {
         "command": [sys.executable, "-c", code],
         "max_restarts": 1,
@@ -384,7 +385,10 @@ async def test_a_server_given_up_on_is_tried_again_later(database, tmp_path, mon
 
 async def test_the_end_of_a_server_is_noticed_though_its_child_lives_on(database, tmp_path, monkeypatch):
     child = tmp_path / "child"
-    code = f"import subprocess,sys; p=subprocess.Popen(['sleep','60']); open({str(child)!r},'w').write(str(p.pid)); sys.exit(1)"
+    code = (
+        "import subprocess, sys; p = subprocess.Popen(['sleep', '60']);"
+        f"open({str(child)!r}, 'w').write(str(p.pid)); sys.exit(1)"
+    )
     server = {"command": [sys.executable, "-c", code], "max_restarts": 0}
     async with environment(database, tmp_path, monkeypatch, server=server) as env:
         async with asyncio.timeout(5):
@@ -408,7 +412,14 @@ async def test_a_tool_list_without_end(env, monkeypatch):
 
 @pytest.mark.parametrize(
     "bad",
-    ['"a": NaN', '"a": 1e999', '"a": ' + '{"x":' * 1100 + "1" + "}" * 1100, '"a": "\\ud800"', '"a": 01'],
+    [
+        '"a": NaN',
+        '"a": 1e999',
+        '"a": ' + '{"x":' * 1100 + "1" + "}" * 1100,
+        '"a": ' + '{"x":' * 120 + "1" + "}" * 120,
+        '"a": "\\ud800"',
+        '"a": 01',
+    ],
 )
 async def test_what_cannot_be_logged_is_not_accepted(env, bad):
     await env.approve()
