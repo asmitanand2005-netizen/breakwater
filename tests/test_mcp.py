@@ -342,6 +342,110 @@ async def test_restarts_are_capped(database, tmp_path, monkeypatch):
             assert (await c.list_tools()).tools == []
 
 
+async def test_a_tenant_that_crashes_a_server_is_stopped_before_it_is_off_for_all(env, monkeypatch):
+    await env.approve("crash", "add")
+    await env.approve("add", tenant="rival")
+    rival = env.token(tenant="rival", sub="bob")
+    outcomes = []
+    for _ in range(8):
+        async with env.client() as c:
+            with pytest.raises(MCPError) as e:
+                await c.call_tool("toy.crash", {})
+            outcomes.append("refuses more" in str(e.value))
+    assert outcomes == [False] * 3 + [True] * 5 and env.count("starts") == 4
+    async with env.client(rival) as c:
+        assert (await c.call_tool("toy.add", {"a": 1, "b": 1})).content[0].text == "2"
+    crashes = env.app.worker.mcp.upstreams["toy"]._crashes["acme"]
+    for i in range(3):  # ten minutes later
+        crashes[i] -= 601
+    async with env.client() as c:
+        assert (await c.call_tool("toy.add", {"a": 1, "b": 1})).content[0].text == "2"
+
+
+async def test_a_server_given_up_on_is_tried_again_later(database, tmp_path, monkeypatch):
+    flag = tmp_path / "works-now"
+    toy = [sys.executable, TOY, "stdio", str(tmp_path)]
+    code = f"import os,sys; os.path.exists({str(flag)!r}) or sys.exit(1); os.execv(sys.executable, {toy!r})"
+    server = {
+        "command": [sys.executable, "-c", code],
+        "max_restarts": 1,
+        "restart_window": 4,
+        "connect_wait": 9,
+    }
+    async with environment(database, tmp_path, monkeypatch, server=server) as env:
+        up = env.app.worker.mcp.upstreams["toy"]
+        async with asyncio.timeout(15):
+            while not up.gave_up:
+                await asyncio.sleep(0.05)
+            flag.touch()
+            while up.gave_up:
+                await asyncio.sleep(0.05)
+        assert "add" in await up.tools("operator")
+
+
+async def test_the_end_of_a_server_is_noticed_though_its_child_lives_on(database, tmp_path, monkeypatch):
+    child = tmp_path / "child"
+    code = (
+        "import subprocess, sys; p = subprocess.Popen(['sleep', '60']);"
+        f"open({str(child)!r}, 'w').write(str(p.pid)); sys.exit(1)"
+    )
+    server = {"command": [sys.executable, "-c", code], "max_restarts": 0}
+    async with environment(database, tmp_path, monkeypatch, server=server) as env:
+        async with asyncio.timeout(5):
+            while not env.app.worker.mcp.upstreams["toy"].gave_up:
+                await asyncio.sleep(0.05)
+        await asyncio.sleep(0.2)
+        stat = Path(f"/proc/{child.read_text()}/stat")
+        assert not stat.exists() or stat.read_text().rsplit(")", 1)[1].split()[0] == "Z"
+
+
+async def test_a_tool_list_without_end(env, monkeypatch):
+    monkeypatch.setattr("breakwater.mcp.upstream.MAX_PAGES", 5)
+    (env.state / "endless").touch()
+    status, _, text = await env.post(call("toy.add", {"a": 1, "b": 1}), **named("toy.add"))
+    assert status == 403  # no approval, so the list is not even asked for
+    offered = env.app.worker.mcp.upstreams["toy"]
+    with pytest.raises(Exception, match="does not end"):
+        await offered.tools("x")
+    assert env.count("lists") == 5
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        '"a": NaN',
+        '"a": 1e999',
+        '"a": ' + '{"x":' * 1100 + "1" + "}" * 1100,
+        '"a": ' + '{"x":' * 120 + "1" + "}" * 120,
+        '"a": "\\ud800"',
+        '"a": 01',
+    ],
+)
+async def test_what_cannot_be_logged_is_not_accepted(env, bad):
+    await env.approve()
+    raw = json.dumps(call("toy.add", {"a": 1, "b": 1}))
+    for version in (named("toy.add"), {"MCP-Protocol-Version": "2025-11-25"}):
+        status, _, _ = await env.post(raw.replace('"a": 1', bad), **version)
+        assert status == 400
+    assert env.count("calls") == 0
+
+
+async def test_odd_refusals_are_logged(env):
+    await env.approve("add")
+    for name, arguments in (
+        ("toy.add\0", {}),
+        ("x.y", {"q": "-eyJ" * 100_000}),
+        ("x.y", {"a@b.co": 1, "<EMAIL_1>": 2}),
+    ):
+        began = time.monotonic()
+        status, *_ = await env.post(call(name, arguments), **{"Mcp-Method": "tools/call", "Mcp-Name": "x"})
+        assert status == 403 and time.monotonic() - began < 1
+    events = await env.log()
+    assert [e["reason"] for e in events] == ["no_policy"] * 3
+    assert events[1]["arguments"]["too_long_to_keep"] > 400_000
+    assert events[2]["arguments"] == {"<EMAIL_1>": 1, "<EMAIL_1>_": 2}
+
+
 async def test_memory_limit(env):
     await env.approve()
     began = time.monotonic()

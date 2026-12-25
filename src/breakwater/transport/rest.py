@@ -24,6 +24,7 @@ Send = Callable[[dict[str, Any]], Awaitable[None]]
 Authenticate = Callable[[str], Awaitable[str]]
 
 MAX_BODY = 20 * 2**20
+WRITE_SECONDS = 30.0  # a client that reads nothing for this long is treated as gone
 JSON = (b"content-type", b"application/json")
 SSE = [(b"content-type", b"text/event-stream; charset=utf-8"), (b"cache-control", b"no-cache")]
 
@@ -61,7 +62,15 @@ def error_body(e: GatewayError) -> bytes:
 async def reply(send: Send, status: int, body: bytes, headers: list[tuple[bytes, bytes]]) -> None:
     length = (b"content-length", str(len(body)).encode())
     await send({"type": "http.response.start", "status": status, "headers": [JSON, length, *headers]})
-    await send({"type": "http.response.body", "body": body})
+    await _write(send, body, more=False)
+
+
+async def _write(send: Send, body: bytes, more: bool) -> None:
+    try:
+        async with asyncio.timeout(WRITE_SECONDS):
+            await send({"type": "http.response.body", "body": body, "more_body": more})
+    except TimeoutError:
+        raise ClientGone from None
 
 
 async def send_error(send: Send, e: GatewayError, headers: list[tuple[bytes, bytes]]) -> None:
@@ -174,15 +183,17 @@ class RestApp:
             try:
                 async for chunk in stream:
                     event = b"data: " + _encode(chunk) + b"\n\n"
-                    await send({"type": "http.response.body", "body": event, "more_body": True})
+                    await _write(send, event, more=True)
                 last = b"data: [DONE]\n\n"
             except GatewayError as e:
                 # The client already holds half an answer, so this cannot be retried or hidden.
                 # Say so in the stream and do not send [DONE].
                 last = b"data: " + error_body(e) + b"\n\n"
+            except ClientGone:
+                raise
             except Exception:
                 log.exception("request %s failed mid-stream", call.request_id)
                 last = b"data: " + error_body(INTERNAL) + b"\n\n"
-            await send({"type": "http.response.body", "body": last, "more_body": False})
+            await _write(send, last, more=False)
         finally:
             await stream.close()

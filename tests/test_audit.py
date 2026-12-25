@@ -120,6 +120,43 @@ async def test_full_rewrite_is_caught_only_by_the_published_head(pool, database,
     assert not r.ok and "rewritten" in r.problem and r.first_bad == 1
 
 
+async def test_the_database_cannot_talk_the_publisher_out_of_publishing(pool, database, keys, clones):
+    private, public = keys
+    ours, _ = clones
+    await chain.append(pool, "a", {"n": 1})
+    await anchor.publish(pool, private, ours)
+    await pool.execute(
+        "INSERT INTO audit_anchor SELECT chain_id, 999999999, head_hash, signature, '' FROM audit_anchor"
+    )
+    await chain.append(pool, "a", {"n": 2})
+    assert [x.sequence for x in await anchor.publish(pool, private, ours)] == [2]
+    # A line somebody else put into the repository does not count as published either.
+    other = load_pem_private_key(anchor.new_key_pair()[0], None)
+    with (ours / anchor.FILE).open("a") as f:
+        f.write(chain.canonical_json(vars(anchor.sign(other, "a", 999, "00" * 32))) + "\n")
+    await chain.append(pool, "a", {"n": 3})
+    assert [x.sequence for x in await anchor.publish(pool, private, ours)] == [3]
+    # The same length with another content is published too, so the contradiction is on record.
+    await pool.execute("UPDATE audit_log SET event = replace(event, '\"n\":3', '\"n\":4') WHERE sequence = 3")
+    await rebuild(pool)
+    assert [x.sequence for x in await anchor.publish(pool, private, ours)] == [3]
+
+
+async def test_rows_waiting_long_for_a_head_are_pointed_out(pool, database, keys, clones):
+    private, public = keys
+    await chain.append(pool, "a", {"n": 1})
+    anchors = await anchor.publish(pool, private, clones[0])
+    await chain.append(pool, "a", {"n": 2})
+    [r] = await verify(database, anchors, public)
+    assert 0 <= r.waiting_minutes < 1
+    event = await pool.fetchval("SELECT event FROM audit_log WHERE sequence = 2")
+    old = json.loads(event) | {"time": "2026-01-01T00:00:00+00:00"}
+    await pool.execute("UPDATE audit_log SET event = $1 WHERE sequence = 2", chain.canonical_json(old))
+    await rebuild(pool)
+    [r] = await verify(database, anchors, public)
+    assert r.ok and r.waiting_minutes > 10
+
+
 async def test_truncating_or_dropping_an_anchored_chain_is_caught(pool, database, keys, clones):
     private, public = keys
     for i in range(10):
@@ -170,9 +207,16 @@ async def test_publishing_goes_on_after_a_failed_push(pool, keys, clones):
         await anchor.publish(pool, private, ours)
     assert await pool.fetchval("SELECT count(*) FROM audit_anchor") == 0
     push_url(ours, "--delete", "--push", "origin", "/nowhere")
-    await anchor.publish(pool, private, ours)
+    assert await anchor.publish(pool, private, ours) == []  # nothing new to sign, but the old one goes out
     fetch(theirs)
     assert {x.sequence for x in anchor.read_anchors(theirs)} == {1}
+    await chain.append(pool, "a", {})
+    with (ours / anchor.FILE).open("a") as f:  # killed between writing the file and committing it
+        head = (await pool.fetchval("SELECT head_hash FROM audit_head")).hex()
+        f.write(chain.canonical_json(vars(anchor.sign(private, "a", 2, head))) + "\n")
+    await anchor.publish(pool, private, ours)
+    fetch(theirs)
+    assert {x.sequence for x in anchor.read_anchors(theirs)} == {1, 2}
 
 
 async def test_other_tenants_do_not_wait_for_a_locked_chain(pool):
@@ -213,5 +257,7 @@ async def test_the_commands(pool, database, clones, tmp_path, monkeypatch):
     await pool.execute("UPDATE audit_log SET event = replace(event, 'c1', 'c9') WHERE sequence = 2")
     code, out = await run(*check)
     assert code == 1 and "first broken row 2" in out
+    code, out = await run("verify", "--clone", tmp_path / "wrong", "--key", tmp_path / "k.pub.pem")
+    assert code == 1 and "no published heads" in out
     code, out = await run("verify", "--clone", theirs)  # heads without a key prove nothing
     assert code == 1

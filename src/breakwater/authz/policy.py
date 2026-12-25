@@ -49,7 +49,8 @@ async def approve(db: asyncpg.Connection, tenant: str, policy: Policy) -> int:
         "INSERT INTO tool_policy (tenant, server, tool, scope, tool_hash, rules)"
         " VALUES ($1, $2, $3, $4, $5, $6)"
         " ON CONFLICT (tenant, server, tool) DO UPDATE SET scope = excluded.scope,"
-        " tool_hash = excluded.tool_hash, rules = excluded.rules, version = tool_policy.version + 1, approved_at = now()"
+        " tool_hash = excluded.tool_hash, rules = excluded.rules,"
+        " version = tool_policy.version + 1, approved_at = now()"
         " RETURNING version",
         tenant, policy.server, policy.tool, policy.scope, policy.tool_hash,
         stored(policy.rules) if policy.rules else None,

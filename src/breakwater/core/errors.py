@@ -22,9 +22,13 @@ class UpstreamError(GatewayError):
     def __init__(
         self, kind: Kind, message: str, *, status: int = 502, code: str = "upstream_error",
         retry_after: float | None = None, upstream_status: int | None = None,
+        only_this_tenant: bool = False,
     ) -> None:  # fmt: skip
         super().__init__(status, code, message, retry_after)
         self.kind, self.upstream_status = kind, upstream_status
+        # Perhaps the request's doing (a very long answer, a flagged prompt), so it must not count against the
+        # provider for everybody.
+        self.only_this_tenant = only_this_tenant
 
 
 def bad_request(message: str, code: str = "invalid_request_error") -> GatewayError:

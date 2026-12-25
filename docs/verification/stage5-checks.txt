@@ -1,4 +1,29 @@
+make -j3 lint types test
+make[1]: Entering directory '/home/dellwww/breakwater/.tools/bench-tree'
+source ./env.sh && uv run ruff check && source ./env.sh && uv run ruff format --check
+source ./env.sh && uv run mypy
+docker compose -f tests/compose.yaml up -d --wait
 All checks passed!
-76 files already formatted
+77 files already formatted
+ Container breakwater-test-postgres-1 Running 
+ Container breakwater-test-redis-1 Running 
+ Container breakwater-test-jaeger-1 Running 
+ Container breakwater-test-postgres-1 Waiting 
+ Container breakwater-test-redis-1 Waiting 
+ Container breakwater-test-jaeger-1 Waiting 
 Success: no issues found in 55 source files
-239 passed in 37.81s
+ Container breakwater-test-postgres-1 Healthy 
+ Container breakwater-test-redis-1 Healthy 
+ Container breakwater-test-jaeger-1 Healthy 
+source ./env.sh && uv run pytest -q
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [ 23%]
+........................................................................ [ 47%]
+........................................................................ [ 71%]
+........................................................................ [ 95%]
+..............                                                           [100%]
+302 passed in 43.76s
+make[1]: Leaving directory '/home/dellwww/breakwater/.tools/bench-tree'
+exit 0

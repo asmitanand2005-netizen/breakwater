@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import os
+import resource
 import sys
 from typing import Any
 
@@ -30,6 +31,9 @@ def serve(config: str) -> None:
 
     os.environ["BREAKWATER_CONFIG"] = config
     cfg = load(config)
+    # Every request holds two sockets. The usual soft limit of 1,024 files is too low for that.
+    _, most = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (most, most))
     uvicorn.run(
         "breakwater.app:create", factory=True, host=cfg.host, port=cfg.port, workers=cfg.workers,
         loop="uvloop", http="httptools", access_log=False, log_level="warning", lifespan="on",
@@ -63,11 +67,17 @@ async def mcp_command(cfg: Config, dsn: str, a: argparse.Namespace) -> None:
     tools = await offered_tools(cfg, a.server)
     if a.mcp == "tools":
         for name, tool in sorted(tools.items()):
-            print(f"{public_name(a.server, name)}  {tool_hash(tool).hex()[:12]}\n    {tool.description}")
+            print(f"{public_name(a.server, name)}  --  approve it as {name}@{tool_hash(tool).hex()[:16]}")
+            print(tool.model_dump_json(by_alias=True, exclude_none=True, exclude={"name"}, indent=2))
         return
-    names = a.tools or sorted(tools)
-    if missing := [n for n in names if n not in tools]:
-        raise SystemExit(f"{a.server} does not offer {', '.join(missing)}")
+    names = []
+    for wanted in a.tools or sorted(tools):
+        n, _, seen = wanted.partition("@")
+        if n not in tools:
+            raise SystemExit(f"{a.server} does not offer {n}")
+        if seen and (len(seen) < 16 or not tool_hash(tools[n]).hex().startswith(seen)):
+            raise SystemExit(f"{n} is not what you looked at: read it again. Nothing was approved")
+        names.append(n)
     given = rules.load(a.rules) if a.rules else {}
     for n in names:
         if r := given.get(public_name(a.server, n)):
@@ -84,7 +94,7 @@ async def mcp_command(cfg: Config, dsn: str, a: argparse.Namespace) -> None:
             policy = Policy(a.server, n, (r and r.scope) or f"tool:{full}", tool_hash(tools[n]), r)
             version = await approve(conn, a.tenant, policy)
             print(
-                f"approved {full} for {a.tenant}, version {version}, scope {policy.scope}, rules: {'yes' if r else 'none'}"
+                f"approved {full} for {a.tenant}, version {version}, scope {policy.scope}, {'with' if r else 'no'} rules"
             )
     finally:
         await conn.close()
@@ -102,6 +112,9 @@ async def audit_command(dsn: str, a: argparse.Namespace) -> int:
                 print(f"published {x.chain} at row {x.sequence}: {x.head}")
         return 0
     anchors = anchor.read_anchors(a.clone) if a.clone else []
+    if a.clone and not anchors:
+        print(f"FAILED: there are no published heads in {a.clone}")
+        return 1
     try:
         reports = await verify.verify(dsn, anchors, anchor.load_public_key(a.key) if a.key else None, a.chain)
     except ValueError as e:
@@ -114,6 +127,9 @@ async def audit_command(dsn: str, a: argparse.Namespace) -> int:
         print(f"{state}  {r.chain}: {r.rows} rows read, {r.anchored} covered by a published head")
         if r.problem:
             print(f"    first broken row {r.first_bad}: {r.problem}")
+        if r.waiting_minutes > 10:
+            waited = f"{r.waiting_minutes:.0f} minutes"
+            print(f"    WARNING: row {r.anchored + 1} has waited {waited} for a published head")
         for call_id in r.open_intents:
             print(f"    call {call_id} has no result: its outcome is unknown")
     return 0 if all(r.ok for r in reports) else 1
@@ -133,7 +149,7 @@ def main() -> None:
     t.add_argument("server")
     y = mcp.add_parser("approve", help="allow tools for a tenant, exactly as they are now")
     y.add_argument("server")
-    y.add_argument("tools", nargs="*", help="default: every tool of the server")
+    y.add_argument("tools", nargs="*", help="NAME, or NAME@HASH as shown by `mcp tools`. Default: every tool")
     y.add_argument("--tenant", required=True)
     y.add_argument("--rules", help="YAML with rules on arguments, see guard/rules.py")
     audit = sub.add_parser("audit", help="the tamper-evident log").add_subparsers(dest="audit", required=True)

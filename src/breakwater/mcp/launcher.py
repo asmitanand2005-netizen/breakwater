@@ -47,7 +47,9 @@ def main() -> int:
     os.dup2(null, 1)
     while True:
         try:
-            return child.wait(CHECK_SECONDS)
+            child.wait(CHECK_SECONDS)
+            # What it started may still hold the pipes, and then the gateway would not notice the end.
+            os.killpg(0, signal.SIGKILL)
         except subprocess.TimeoutExpired:
             if os.getppid() != gateway:
                 os.killpg(0, signal.SIGKILL)  # the gateway was killed; leave no orphans

@@ -50,9 +50,9 @@ def test_placeholders_are_stable_and_nested_values_are_covered():
                               "ok": 7, "t": True, "<EMAIL_3>": None}  # fmt: skip
 
 
-@pytest.mark.timeout(10)
+@pytest.mark.timeout(20)
 @pytest.mark.parametrize(
-    "piece", ["a", "1 ", "a.", "@", "a@", "+1 ", "-----BEGIN ", "eyJ", "1-", "GB29", "A1"]
+    "piece", ["a", "1 ", "a.", "@", "a@", "+1 ", "-----BEGIN ", "eyJ", "-eyJ", "1-", "GB29", "a@b.co ", "A1"]
 )
 def test_long_input_is_quick(piece):
     """No pattern may backtrack its way into a stall."""

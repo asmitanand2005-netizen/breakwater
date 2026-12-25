@@ -5,7 +5,7 @@ src/breakwater/mcp/proxy.py|if tool_hash\(offered\) != policy.tool_hash:|if Fals
 src/breakwater/mcp/proxy.py|if tool and tool_hash\(tool\) == p.tool_hash:|if tool:|tests/test_mcp.py -k changed_description
 src/breakwater/mcp/proxy.py|if p.scope in caller.scopes and p.server|if p.server|tests/test_mcp.py -k list_shows
 src/breakwater/mcp/proxy.py|refusal = await self._decide\(caller, params.name\)|refusal = None|tests/test_mcp.py -k handler_checks
-src/breakwater/mcp/proxy.py|"arguments": Redactor\(\).value\(params.arguments\)|"arguments": params.arguments|tests/test_mcp.py -k personal
+src/breakwater/mcp/proxy.py|return Redactor\(\).value\(arguments\)|return arguments|tests/test_mcp.py -k personal
 src/breakwater/mcp/proxy.py|await asyncio.shield\(writing\)|writing.cancel()|tests/test_mcp.py -k hangs_up
 src/breakwater/mcp/upstream.py|key = None if shared else user|key = None|tests/test_mcp.py -k private_lists
 src/breakwater/mcp/upstream.py|asked \+ ttl|asked + 9999|tests/test_mcp.py -k ttl
@@ -23,3 +23,14 @@ src/breakwater/audit/verify.py|if missing := \[s for s in expected if s > sequen
 src/breakwater/audit/verify.py|if key is None or not a.check\(key\):|if False:|tests/test_audit.py
 src/breakwater/guard/pii.py|if not valid\(value\):|if False:|tests/test_pii.py
 src/breakwater/mcp/upstream.py|            self._client = None\n            self._ready.clear\(\)\n            self._broken.set|            self._broken.set|tests/test_mcp.py -k crash
+src/breakwater/mcp/upstream.py|if self._crashed_too_often\(tenant\):|if False:|tests/test_mcp.py -k off_for_all
+src/breakwater/mcp/upstream.py|                    self.gave_up = False|                    pass|tests/test_mcp.py -k tried_again
+src/breakwater/mcp/launcher.py|            os.killpg\(0, signal.SIGKILL\)\n        except|            return 1\n        except|tests/test_mcp.py -k lives_on
+src/breakwater/mcp/proxy.py|if _depth\(message\) > MAX_DEPTH:|if False:|tests/test_mcp.py -k cannot_be_logged
+src/breakwater/mcp/proxy.py|if len\(text\) <= MAX_LOGGED:|if True:|tests/test_mcp.py -k odd_refusals
+src/breakwater/mcp/proxy.py|if "\\0" in name:|if False:|tests/test_mcp.py -k odd_refusals
+src/breakwater/guard/pii.py|\(\?<!\[\\w-\]\)eyJ|\\beyJ|tests/test_pii.py -k quick
+src/breakwater/guard/pii.py|while name in clean:|while False:|tests/test_mcp.py -k odd_refusals
+src/breakwater/audit/anchor.py|if old.check\(key.public_key\(\)\) and |if |tests/test_audit.py -k talk
+src/breakwater/audit/verify.py|report.waiting_minutes = |_ = |tests/test_audit.py -k waiting
+src/breakwater/cli.py|if a.clone and not anchors:|if False:|tests/test_audit.py -k commands

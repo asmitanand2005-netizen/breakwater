@@ -69,7 +69,10 @@ def classify(status: int, retry_after: float | None, message: str, provider: str
         )  # fmt: skip
     if status in (401, 402, 403, 404):
         # Our credentials, credit or model name. The caller did nothing wrong, so do not echo a 401.
-        return UpstreamError(Kind.FATAL, f"{provider} refused the gateway ({status})", upstream_status=status)
+        return UpstreamError(
+            Kind.FATAL, f"{provider} refused the gateway ({status})", upstream_status=status,
+            only_this_tenant=status == 403,  # OpenRouter also sends it for a prompt its moderation flagged
+        )  # fmt: skip
     if status in (400, 413, 422):
         return UpstreamError(
             Kind.CLIENT_ERROR, message, status=status, code="invalid_request_error", upstream_status=status
@@ -89,12 +92,11 @@ class HTTPProvider:
 
     def __init__(
         self, name: str, base_url: str, api_key: str, *, first_byte_timeout: float = 30,
-        idle_timeout: float = 30, pool_size: int = 1000,
+        answer_timeout: float = 120, idle_timeout: float = 30,
     ) -> None:  # fmt: skip
         self.name, self.base_url = name, base_url.rstrip("/")
-        self._api_key, self._first_byte, self._idle, self._pool = (
-            api_key, first_byte_timeout, idle_timeout, pool_size,
-        )  # fmt: skip
+        self._api_key = api_key
+        self._first_byte, self._answer, self._idle = first_byte_timeout, answer_timeout, idle_timeout
         self._session: aiohttp.ClientSession | None = None
 
     def _headers(self) -> dict[str, str]:
@@ -103,10 +105,11 @@ class HTTPProvider:
     def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None:  # needs a running loop, so not in __init__
             self._session = aiohttp.ClientSession(
-                connector=aiohttp.TCPConnector(limit=self._pool, ttl_dns_cache=300, keepalive_timeout=60),
+                # No limit here: waiting for a free connection would look like a slow provider. The
+                # limit on open requests per tenant is in the pipeline.
+                connector=aiohttp.TCPConnector(limit=0, ttl_dns_cache=300, keepalive_timeout=60),
                 headers={**self._headers(), "Content-Type": "application/json"},
-                # sock_read is the longest silence allowed: before the first byte and between chunks
-                timeout=aiohttp.ClientTimeout(total=None, sock_connect=5, sock_read=self._idle),
+                timeout=aiohttp.ClientTimeout(total=None, sock_connect=5),  # the rest is timed below
                 cookie_jar=aiohttp.DummyCookieJar(),
             )
         return self._session
@@ -129,8 +132,7 @@ class HTTPProvider:
         return UpstreamError(Kind.RETRYABLE, f"connection to {self.name} failed ({type(e).__name__})")
 
     async def _open(self, url: str, body: bytes) -> aiohttp.ClientResponse:
-        async with asyncio.timeout(self._first_byte):
-            resp = await self._get_session().post(url, data=body, allow_redirects=False)
+        resp = await self._get_session().post(url, data=body, allow_redirects=False)
         if resp.status == 200:
             return resp
         async with resp:
@@ -142,7 +144,7 @@ class HTTPProvider:
 
     async def _post(self, url: str, body: bytes) -> bytes:
         try:
-            async with await self._open(url, body) as resp:
+            async with asyncio.timeout(self._answer) as limit, await self._open(url, body) as resp:
                 parts, size = [], 0
                 async for part in resp.content.iter_any():
                     parts.append(part)
@@ -151,16 +153,23 @@ class HTTPProvider:
                         raise UpstreamError(Kind.RETRYABLE, f"{self.name} sent more than {MAX_REPLY} bytes")
                 return b"".join(parts)
         except (aiohttp.ClientError, TimeoutError, OSError) as e:
-            raise self._broken(e) from e
+            error = self._broken(e)
+            error.only_this_tenant = limit.expired()  # hanging, or just long: nobody can tell
+            raise error from e
 
     async def _events(self, url: str, body: bytes) -> AsyncGenerator[bytes]:
         """The data of each server-sent event. Comments and other fields are skipped."""
         try:
-            async with await self._open(url, body) as resp, aclosing(sse_data(resp.content.iter_any())) as it:
+            started = asyncio.get_running_loop().time()
+            async with asyncio.timeout(self._first_byte):
+                resp = await self._open(url, body)
+            async with resp, aclosing(sse_data(resp.content.iter_any())) as it:
+                # From the request to the first event, whatever headers or comment lines come before it.
+                until = started + self._first_byte
                 while True:
-                    # Comment lines ("still working") reset the read timeout, so real events have their own.
-                    async with asyncio.timeout(self._first_byte + self._idle):
+                    async with asyncio.timeout_at(until):
                         data = await anext(it, None)
+                    until = asyncio.get_running_loop().time() + self._idle
                     if data is None:
                         return
                     yield data
@@ -226,21 +235,14 @@ class OpenAICompatible(HTTPProvider):
                 try:
                     chunk = self._chunk.decode(data)
                 except msgspec.DecodeError as e:
-                    raise self._in_stream_error(data) from e
-                if b'"error"' in data and (err := msgspec.json.decode(data, type=_StreamError).error):
-                    raise self._mid_stream(err)
+                    raise self._mid_stream() from e
+                if b'"error"' in data and msgspec.json.decode(data, type=_StreamError).error:
+                    raise self._mid_stream()
                 finished = finished or any(c.finish_reason for c in chunk.choices)
                 yield chunk
         if not finished:
             raise UpstreamError(Kind.RETRYABLE, f"{self.name} ended the stream early")
 
-    def _in_stream_error(self, data: bytes) -> UpstreamError:
-        try:
-            err = msgspec.json.decode(data, type=_StreamError).error
-        except msgspec.DecodeError:
-            err = None
-        return self._mid_stream(err)
-
-    def _mid_stream(self, err: Any) -> UpstreamError:
-        detail = err.get("message", err) if isinstance(err, dict) else err
-        return UpstreamError(Kind.RETRYABLE, f"{self.name} failed mid-stream: {str(detail)[:300]}")
+    def _mid_stream(self) -> UpstreamError:
+        # Without the provider's own text, which can name our account.
+        return UpstreamError(Kind.RETRYABLE, f"{self.name} failed mid-stream")

@@ -82,6 +82,60 @@ def test_cancelled_probe_gives_its_slot_back(clock):
     assert b.available()
 
 
+def half_open(clock):
+    b = Breaker(clock)
+    fail(b, 10)
+    clock.now += 31
+    return b
+
+
+def test_a_started_stream_is_enough_for_a_probe(clock):
+    b = half_open(clock)
+    streams = [b.acquire() for _ in range(3)]
+    for p in streams:
+        p.started()
+    assert b.state is State.CLOSED
+    streams[0].fail()  # its probe is over, whatever happens to the stream now
+    assert not b._window
+    p = b.acquire()
+    p.started()  # with a closed breaker the end of the stream decides
+    p.fail()
+    assert list(b._window) == [False]
+
+
+def test_slow_probes_do_not_hold_up_the_recovery(clock):
+    b = half_open(clock)
+    for _ in range(3):
+        b.acquire()  # long answers, still running
+    clock.now += 4.9
+    assert not b.available()
+    clock.now += 0.2
+    for _ in range(3):  # one more every five seconds, and quick ones close it
+        assert b.available()
+        p = b.acquire()
+        assert not b.available()
+        p.ok()
+        clock.now += 5.1
+    assert b.state is State.CLOSED
+
+
+def test_results_from_before_a_state_change_are_ignored(clock):
+    b = Breaker(clock)
+    old = [b.acquire() for _ in range(5)]
+    fail(b, 10)
+    clock.now += 31
+    probes = [b.acquire() for _ in range(3)]
+    old[0].fail()
+    assert b.state is State.HALF_OPEN and not b.available()
+    old[1].ok()
+    old[2].ok()
+    old[3].ok()
+    assert b.state is State.HALF_OPEN
+    for p in probes:
+        p.ok()
+    assert b.state is State.CLOSED
+
+
 def test_retry_budget_is_ten_percent_plus_reserve():
     b, spent = retry.RetryBudget(), 0
     for _ in range(10_000):
