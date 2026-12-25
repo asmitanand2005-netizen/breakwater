@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import os
+import resource
 
 import asyncpg
 
@@ -16,6 +17,9 @@ def serve(config: str) -> None:
 
     os.environ["BREAKWATER_CONFIG"] = config
     cfg = load(config)
+    # Every request holds two sockets. The usual soft limit of 1,024 files is too low for that.
+    _, most = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (most, most))
     uvicorn.run(
         "breakwater.app:create", factory=True, host=cfg.host, port=cfg.port, workers=cfg.workers,
         loop="uvloop", http="httptools", access_log=False, log_level="warning", lifespan="on",

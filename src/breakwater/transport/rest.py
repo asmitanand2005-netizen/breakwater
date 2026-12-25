@@ -24,6 +24,7 @@ Send = Callable[[dict[str, Any]], Awaitable[None]]
 Authenticate = Callable[[str], Awaitable[str]]
 
 MAX_BODY = 20 * 2**20
+WRITE_SECONDS = 30.0  # a client that reads nothing for this long is treated as gone
 JSON = (b"content-type", b"application/json")
 SSE = [(b"content-type", b"text/event-stream; charset=utf-8"), (b"cache-control", b"no-cache")]
 
@@ -174,12 +175,18 @@ class RestApp:
             try:
                 async for chunk in stream:
                     event = b"data: " + _encode(chunk) + b"\n\n"
-                    await send({"type": "http.response.body", "body": event, "more_body": True})
+                    try:
+                        async with asyncio.timeout(WRITE_SECONDS):
+                            await send({"type": "http.response.body", "body": event, "more_body": True})
+                    except TimeoutError:
+                        raise ClientGone from None
                 last = b"data: [DONE]\n\n"
             except GatewayError as e:
                 # The client already holds half an answer, so this cannot be retried or hidden.
                 # Say so in the stream and do not send [DONE].
                 last = b"data: " + error_body(e) + b"\n\n"
+            except ClientGone:
+                raise
             except Exception:
                 log.exception("request %s failed mid-stream", call.request_id)
                 last = b"data: " + error_body(INTERNAL) + b"\n\n"

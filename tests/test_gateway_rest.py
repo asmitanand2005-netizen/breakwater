@@ -97,17 +97,31 @@ async def test_all_500s_from_one_provider_still_99_percent_success(two, mock):
     assert counts["a.500"] + counts["b.ok"] <= 1000 + 25
 
 
-@pytest.mark.parametrize("fault", ["429", "hang", "drop", "401"])
-async def test_failover_before_first_byte(mock, fault):
+@pytest.mark.parametrize(
+    ("fault", "stream"),  # a dropped stream has started already: see the mid-stream tests
+    [
+        ("429", True),
+        ("429", False),
+        ("hang", True),
+        ("hang", False),
+        ("401", True),
+        ("401", False),
+        ("drop", False),
+    ],
+)
+async def test_failover_before_first_byte(mock, fault, stream):
     await mock.set("a", fault=fault, delay_ms=0, fault_after=0)
     await mock.set("b", delay_ms=0, chunk_ms=0)
     cfg = {
-        "providers": {"a": provider(mock.url, "a", first_byte_timeout=0.3), "b": provider(mock.url, "b")},
+        "providers": {
+            "a": provider(mock.url, "a", first_byte_timeout=0.3, answer_timeout=0.3),
+            "b": provider(mock.url, "b"),
+        },
         "models": {"chat": [deployment("a", 1), deployment("b", 2)]},
         "cost_weight": 1.0,
     }
     async with run_gateway(cfg) as g:
-        status, _, _, took = await ask(g, mock)
+        status, _, _, took = await ask(g, mock, stream=stream)
         assert status == 200 and took < 1
         counts = (await mock.stats())["counts"]
         assert counts["a.started"] == 1 and counts["b.ok"] == 1

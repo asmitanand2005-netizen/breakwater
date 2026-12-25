@@ -9,6 +9,7 @@ from breakwater.routing.breaker import Breaker
 
 TTFT_WINDOW = 100
 TTFT_MAX_AGE = 300.0
+MAX_AVOID = 30.0
 
 
 class MovingP95:
@@ -69,6 +70,18 @@ class Health:
     ttft: MovingP95 = field(default_factory=MovingP95)
     quota: RequestQuota = field(default_factory=lambda: RequestQuota(None))
     limited_until: float = 0.0  # set from a 429's Retry-After
+    avoid_until: float = 0.0  # skipped if another provider is there to take the request
+    _strikes: int = 0
+
+    def rate_limited(self, now: float, wait: float) -> None:
+        """Avoided for 1, 2, 4 ... 30 s while it keeps refusing, whatever short wait it suggests."""
+        self.limited_until = now + wait
+        if now >= self.avoid_until:  # refusals of requests sent at the same time count once
+            self.avoid_until = now + min(MAX_AVOID, 2.0**self._strikes)
+            self._strikes = min(self._strikes + 1, 5)
+
+    def answered(self) -> None:
+        self._strikes = 0
 
     def usable(self, now: float) -> bool:
         return now >= self.limited_until and self.quota.available() and self.breaker.available()

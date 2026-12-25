@@ -1,5 +1,6 @@
 """Protobuf messages to and from the core model. Nothing here decides anything."""
 
+import math
 from typing import Any
 
 import msgspec
@@ -85,6 +86,9 @@ def request(p: pb.ChatRequest, stream: bool) -> m.ChatRequest:
         response_format=_response_format(p.response_format) if p.HasField("response_format") else None,
         user=opt(p, "user"),
     )  # fmt: skip
+    for name in ("temperature", "top_p", "presence_penalty", "frequency_penalty"):
+        if not math.isfinite(getattr(req, name) or 0):  # JSON has no such numbers, so REST cannot send them
+            raise bad_request(f"{name} must be a finite number")
     try:  # structs do not check types when built directly; hold gRPC to the same rules as REST
         return msgspec.convert(msgspec.to_builtins(req), m.ChatRequest)
     except msgspec.ValidationError as e:

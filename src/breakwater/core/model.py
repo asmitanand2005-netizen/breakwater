@@ -4,7 +4,7 @@ Field names follow the OpenAI chat contract. Unknown request fields are refused 
 silently dropped, so a caller never believes an option took effect when it did not.
 """
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import msgspec
 
@@ -99,6 +99,9 @@ class StreamOptions(RequestStruct):
     include_usage: bool = False
 
 
+Integer = Annotated[int, msgspec.Meta(ge=-(2**63), le=2**63 - 1)]  # what gRPC and the providers can hold
+
+
 class ChatRequest(RequestStruct):
     model: str
     messages: list[Message]
@@ -106,10 +109,10 @@ class ChatRequest(RequestStruct):
     stream_options: StreamOptions | None = None
     temperature: float | None = None
     top_p: float | None = None
-    max_tokens: int | None = None
-    max_completion_tokens: int | None = None
+    max_tokens: Integer | None = None
+    max_completion_tokens: Integer | None = None
     stop: str | list[str] | None = None
-    seed: int | None = None
+    seed: Integer | None = None
     presence_penalty: float | None = None
     frequency_penalty: float | None = None
     tools: list[Tool] | None = None

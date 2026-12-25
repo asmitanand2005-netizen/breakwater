@@ -22,3 +22,23 @@ src/breakwater/telemetry/usage.py|while self._rows and len\(self._rows\) != left
 src/breakwater/authz/keys.py|timeout=LOOKUP_SECONDS|timeout=None|tests/test_storage_and_tracing.py -k stuck
 src/breakwater/core/pipeline.py|if attempt \+ 1 == retry.MAX_ATTEMPTS:|if False:|tests/test_gateway_rest.py -k sole
 src/breakwater/transport/rest.py|except RecursionError as e:|except ZeroDivisionError as e:|tests/test_gateway_rest.py -k nested
+src/breakwater/core/pipeline.py|dep.health.quota.take\(\)|pass|tests/test_pressure.py -k our_own_cap
+src/breakwater/core/pipeline.py|await asyncio.sleep\(retry.backoff\(attempt\)\)|pass|tests/test_pressure.py -k earn
+src/breakwater/core/pipeline.py|self._dep.health.ttft.add\(ttft\)|pass|tests/test_pressure.py -k quick
+src/breakwater/core/pipeline.py|self._budget.earn\(\)|pass|tests/test_pressure.py -k earn
+src/breakwater/core/pipeline.py|self._status = "interrupted"|pass|tests/test_pressure.py -k interrupted
+src/breakwater/transport/rest.py|if size > MAX_BODY:|if False:|tests/test_pressure.py -k body_size
+src/breakwater/authz/keys.py|if hit and hit\[0\] > time.monotonic\(\):|if hit:|tests/test_pressure.py -k runs_out
+src/breakwater/config.py|d.rpm // cfg.workers if|d.rpm if|tests/test_pressure.py -k split
+src/breakwater/core/pipeline.py|\(broken if e.kind is Kind.FATAL else tried\)|tried|tests/test_pressure.py -k refused_key
+src/breakwater/app.py|stop\(grace=30\)|stop(grace=0)|tests/test_pressure.py -k grpc_calls
+src/breakwater/core/pipeline.py|if last and not moved and|if last and|tests/test_pressure.py -k rate_limited
+src/breakwater/core/pipeline.py|if d.health.avoid_until > now or |if |tests/test_pressure.py -k rate_limited
+src/breakwater/core/pipeline.py|if e.slow_answer:|if False:|tests/test_pressure.py -k long_answers
+src/breakwater/providers/base.py|asyncio.timeout_at\(until\)|asyncio.timeout(self._first_byte + self._idle)|tests/test_pressure.py -k real_event
+src/breakwater/telemetry/usage.py|REFUSED = \(|REFUSED = (asyncpg.PostgresError, |tests/test_pressure.py -k read_only
+src/breakwater/core/pipeline.py|if self._open.get\(call.tenant, 0\) >= self._limit:|if False:|tests/test_pressure.py -k hold
+src/breakwater/transport/rest.py|asyncio.timeout\(WRITE_SECONDS\)|asyncio.timeout(None)|tests/test_pressure.py -k unread
+src/breakwater/transport/grpc.py|asyncio.timeout\(WRITE_SECONDS\)|asyncio.timeout(None)|tests/test_pressure.py -k unread
+src/breakwater/app.py|await asyncio.wait_for\(self._pool.close\(\), CLOSE_SECONDS\)|await self._pool.close()|tests/test_pressure.py -k silent
+src/breakwater/routing/scorer.py|\(ranked\[i\], usable.*?None\)|ranked[i]|tests/test_pressure.py -k quick

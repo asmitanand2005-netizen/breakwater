@@ -22,9 +22,11 @@ class UpstreamError(GatewayError):
     def __init__(
         self, kind: Kind, message: str, *, status: int = 502, code: str = "upstream_error",
         retry_after: float | None = None, upstream_status: int | None = None,
+        slow_answer: bool = False,
     ) -> None:  # fmt: skip
         super().__init__(status, code, message, retry_after)
         self.kind, self.upstream_status = kind, upstream_status
+        self.slow_answer = slow_answer  # a whole answer took too long: may be a long one, not a sick provider
 
 
 def bad_request(message: str, code: str = "invalid_request_error") -> GatewayError:
