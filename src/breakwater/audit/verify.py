@@ -33,7 +33,10 @@ class Report:
 async def verify_chain(db: asyncpg.Connection, chain: str, anchors: list[Anchor]) -> Report:
     """anchors must already have good signatures. Reads one consistent snapshot."""
     report = Report(chain)
-    expected = {a.sequence: a.head for a in anchors}
+    expected: dict[int, str] = {}
+    for a in anchors:
+        if expected.setdefault(a.sequence, a.head) != a.head:
+            return report.fail(a.sequence, f"two different heads were published for row {a.sequence}")
     previous, sequence = GENESIS, 0
     intents: dict[str, None] = {}
     async with db.transaction(isolation="repeatable_read", readonly=True):

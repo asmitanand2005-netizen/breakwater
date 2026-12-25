@@ -38,6 +38,7 @@ class Worker:
         self._grpc: Any = None
         self._tracing: Any = None
         self.grpc_port = 0
+        self.mcp: Any = None
 
     async def start(self) -> None:
         self._tracing = tracing.setup(self.cfg.tracing)
@@ -55,11 +56,20 @@ class Worker:
         if self.cfg.grpc_port is not None:
             address = f"{self.cfg.host}:{self.cfg.grpc_port}"
             self._grpc = await grpc_transport.serve(self.gateway, authenticate, address)
+        if self.cfg.mcp:
+            if not self._pool:
+                raise ValueError("the MCP gateway needs a database for policies and the audit log")
+            from breakwater.mcp.proxy import McpApp  # the SDK is slow to import; LLM-only gateways skip it
+
+            self.mcp = McpApp(self.cfg.mcp, self._pool)
+            await self.mcp.start()
         log.info("worker ready, models: %s", ", ".join(sorted(models)) or "none")
 
     async def stop(self) -> None:
         if self._grpc:
             await self._grpc.stop(grace=5)
+        if self.mcp:
+            await self.mcp.stop()
         if self.gateway:
             await self.gateway.close()
         if self._usage:
@@ -76,6 +86,8 @@ class App:
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] == "http":
+            if self.worker.mcp and scope["path"] in self.worker.mcp.paths:
+                return await self.worker.mcp(scope, receive, send)
             assert self.worker.rest
             return await self.worker.rest(scope, receive, send)
         if scope["type"] == "lifespan":

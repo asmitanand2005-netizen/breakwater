@@ -82,7 +82,16 @@ def read_anchors(clone: str | Path) -> list[Anchor]:
 
 async def git(clone: Path, *args: str) -> str:
     p = await asyncio.create_subprocess_exec(
-        "git", "-C", str(clone), *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        "git",
+        "-C",
+        str(clone),
+        "-c",
+        "user.name=breakwater",
+        "-c",
+        "user.email=anchor@localhost",
+        *args,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
     out, err = await p.communicate()
     if p.returncode:
@@ -101,12 +110,13 @@ async def publish(pool: asyncpg.Pool, key: Ed25519PrivateKey, clone: str | Path)
     if not heads:
         return []
     anchors = [sign(key, h["chain_id"], h["sequence"], h["head_hash"].hex()) for h in heads]
-    await git(clone, "pull", "--ff-only", "--quiet")
+    if (await git(clone, "ls-remote", "origin")).strip():  # nothing to pull before the first anchor
+        await git(clone, "pull", "--ff-only", "--quiet")
     with (clone / FILE).open("a") as f:
         f.writelines(canonical_json(vars(a)) + "\n" for a in anchors)
     await git(clone, "add", FILE)
     await git(clone, "commit", "--quiet", "-m", f"Anchor {len(anchors)} chain(s)")
-    await git(clone, "push", "--quiet")
+    await git(clone, "push", "--quiet", "origin", "HEAD")
     commit = (await git(clone, "rev-parse", "HEAD")).strip()
     where = (await git(clone, "remote", "get-url", "origin")).strip()
     await pool.executemany(

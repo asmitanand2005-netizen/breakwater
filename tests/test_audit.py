@@ -1,0 +1,183 @@
+import asyncio
+import json
+import subprocess
+import time
+
+import asyncpg
+import pytest
+from cryptography.hazmat.primitives.serialization import load_pem_private_key, load_pem_public_key
+
+from breakwater.audit import anchor, chain
+from breakwater.audit.verify import verify
+
+
+@pytest.fixture
+async def pool(database):
+    async with asyncpg.create_pool(database, max_size=20) as p:
+        yield p
+
+
+@pytest.fixture
+def keys():
+    private, public = anchor.new_key_pair()
+    return load_pem_private_key(private, None), load_pem_public_key(public)
+
+
+@pytest.fixture
+def clones(tmp_path):
+    """The gateway's clone and an independent one, of the same bare repository."""
+    subprocess.run(["git", "init", "-q", "--bare", tmp_path / "public.git"], check=True)
+    for name in ("ours", "theirs"):
+        subprocess.run(["git", "clone", "-q", tmp_path / "public.git", tmp_path / name], check=True)
+    return tmp_path / "ours", tmp_path / "theirs"
+
+
+def push_url(clone, *args):
+    subprocess.run(["git", "-C", clone, "remote", "set-url", *args], check=True)
+
+
+def fetch(clone):
+    branch = subprocess.run(
+        ["git", "-C", clone, "ls-remote", "origin", "refs/heads/*"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()[-1]
+    subprocess.run(["git", "-C", clone, "fetch", "-q", "origin", branch], check=True)
+    subprocess.run(["git", "-C", clone, "reset", "-q", "--hard", "FETCH_HEAD"], check=True)
+
+
+async def rebuild(pool, name="a"):
+    """What an administrator with full database access can do: make every hash fit again."""
+    async with pool.acquire() as db, db.transaction():
+        previous, n = chain.GENESIS, 0
+        for r in await db.fetch(
+            "SELECT sequence, event FROM audit_log WHERE chain_id=$1 ORDER BY sequence", name
+        ):
+            n += 1
+            event = chain.canonical_json({**json.loads(r["event"]), "sequence": n})
+            h = chain.next_hash(previous, event)
+            await db.execute(
+                "UPDATE audit_log SET sequence=$2, event=$3, previous_hash=$4, row_hash=$5"
+                " WHERE chain_id=$1 AND sequence=$6",
+                name, n, event, previous, h, r["sequence"],
+            )  # fmt: skip
+            previous = h
+        await db.execute(
+            "UPDATE audit_head SET sequence=$2, head_hash=$3 WHERE chain_id=$1", name, n, previous
+        )
+
+
+async def test_concurrent_appends_make_one_unbroken_chain(pool, database):
+    got = await asyncio.gather(*(chain.append(pool, "a", {"n": i}) for i in range(100)))
+    assert sorted(got) == list(range(1, 101))
+    [r] = await verify(database, [], None)
+    assert r.ok and r.rows == 100
+
+
+@pytest.mark.parametrize(
+    ("sql", "row", "words"),
+    [
+        (
+            "UPDATE audit_log SET event = replace(event, '\"n\":3', '\"n\":4') WHERE sequence = 4",
+            4,
+            "changed",
+        ),
+        ("DELETE FROM audit_log WHERE sequence = 5", 5, "missing"),
+        ("DELETE FROM audit_log WHERE sequence > 7", 8, "stored head"),
+        ("UPDATE audit_log SET previous_hash = row_hash WHERE sequence = 6", 6, "link"),
+        ("UPDATE audit_head SET sequence = 9", 11, "stored head"),
+    ],
+)
+async def test_verify_names_the_first_broken_row(pool, database, sql, row, words):
+    for i in range(10):
+        await chain.append(pool, "a", {"n": i})
+    await pool.execute(sql)
+    [r] = await verify(database, [], None)
+    assert (r.first_bad, r.ok) == (row, False) and words in r.problem
+
+
+async def test_full_rewrite_is_caught_only_by_the_published_head(pool, database, keys, clones):
+    private, public = keys
+    ours, theirs = clones
+    for i in range(10):
+        await chain.append(pool, "a", {"n": i})
+    assert [x.sequence for x in await anchor.publish(pool, private, ours)] == [10]
+    assert await anchor.publish(pool, private, ours) == []  # nothing new
+    for i in range(3):
+        await chain.append(pool, "a", {"n": i})
+    fetch(theirs)
+    anchors = anchor.read_anchors(theirs)
+    [r] = await verify(database, anchors, public)
+    assert r.ok and (r.rows, r.anchored) == (13, 10)
+
+    await pool.execute("UPDATE audit_log SET event = replace(event, '\"n\":3', '\"n\":9') WHERE sequence = 4")
+    await rebuild(pool)
+    [r] = await verify(database, [], None)
+    assert r.ok  # the chain alone cannot tell
+    [r] = await verify(database, anchors, public)
+    assert not r.ok and "rewritten" in r.problem and r.first_bad == 1
+
+
+async def test_truncating_or_dropping_an_anchored_chain_is_caught(pool, database, keys, clones):
+    private, public = keys
+    for i in range(10):
+        await chain.append(pool, "a", {"n": i})
+    anchors = await anchor.publish(pool, private, clones[0])
+    await pool.execute("DELETE FROM audit_log WHERE sequence > 6")
+    await rebuild(pool)
+    [r] = await verify(database, anchors, public)
+    assert not r.ok and "cut" in r.problem and r.first_bad == 7
+    await pool.execute("DELETE FROM audit_log")
+    await pool.execute("DELETE FROM audit_head")
+    [r] = await verify(database, anchors, public)
+    assert not r.ok and r.chain == "a"
+
+
+async def test_the_unanchored_tail_is_the_known_gap(pool, database, keys, clones):
+    """Rows newer than the last published head can be rewritten unseen. README says so."""
+    private, public = keys
+    for i in range(5):
+        await chain.append(pool, "a", {"n": i})
+    anchors = await anchor.publish(pool, private, clones[0])
+    await chain.append(pool, "a", {"n": 77})
+    await pool.execute("UPDATE audit_log SET event = replace(event, '77', '78') WHERE sequence = 6")
+    await rebuild(pool)
+    [r] = await verify(database, anchors, public)
+    assert r.ok and (r.rows, r.anchored) == (6, 5)
+
+
+async def test_forged_and_contradicting_anchors(pool, database, keys):
+    private, public = keys
+    await chain.append(pool, "a", {})
+    head = (await pool.fetchval("SELECT head_hash FROM audit_head")).hex()
+    other = load_pem_private_key(anchor.new_key_pair()[0], None)
+    with pytest.raises(ValueError, match="bad signature"):
+        await verify(database, [anchor.sign(other, "a", 1, head)], public)
+    [r] = await verify(
+        database, [anchor.sign(private, "a", 1, "00" * 32), anchor.sign(private, "a", 1, head)], public
+    )
+    assert not r.ok and "two different heads" in r.problem
+
+
+async def test_publishing_goes_on_after_a_failed_push(pool, keys, clones):
+    private, _ = keys
+    ours, theirs = clones
+    await chain.append(pool, "a", {})
+    push_url(ours, "--push", "origin", "/nowhere")
+    with pytest.raises(RuntimeError):
+        await anchor.publish(pool, private, ours)
+    assert await pool.fetchval("SELECT count(*) FROM audit_anchor") == 0
+    push_url(ours, "--delete", "--push", "origin", "/nowhere")
+    await anchor.publish(pool, private, ours)
+    fetch(theirs)
+    assert {x.sequence for x in anchor.read_anchors(theirs)} == {1}
+
+
+async def test_other_tenants_do_not_wait_for_a_locked_chain(pool):
+    await chain.append(pool, "a", {})
+    async with pool.acquire() as db, db.transaction():
+        await db.fetchrow("SELECT * FROM audit_head WHERE chain_id = 'a' FOR UPDATE")
+        began = time.monotonic()
+        await asyncio.wait_for(chain.append(pool, "b", {}), 2)
+        assert time.monotonic() - began < 1
