@@ -24,6 +24,17 @@ kind = "gemini"
 base_url = "https://generativelanguage.googleapis.com/v1beta"
 api_key_env = "GEMINI_API_KEY"
 
+# A fake provider, so the gateway answers something without any key.
+[providers.mock]
+kind = "openai_compatible"
+base_url = "http://mock:9000/v1"
+
+[[models.demo]]
+provider = "mock"
+model = "mock"
+input_price = 0.05
+output_price = 0.08
+
 # The same open model at two hosts, and a comparable Gemini model as the third choice.
 [[models.small]]
 provider = "groq"

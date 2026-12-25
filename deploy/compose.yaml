@@ -1,0 +1,40 @@
+# Local stack: docker compose -f deploy/compose.yaml up --build
+# Every port is on 127.0.0.1 only. gRPC and REST are plain text: put TLS in front before exposing them.
+name: breakwater
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment: {POSTGRES_USER: breakwater, POSTGRES_PASSWORD: breakwater, POSTGRES_DB: breakwater}
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "breakwater", "-h", "127.0.0.1"], interval: 2s, retries: 30}
+  redis:
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 2s, retries: 30}
+  jaeger:
+    image: jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
+    ports: ["127.0.0.1:16686:16686"]
+  mock:
+    build: {context: .., dockerfile: Dockerfile}
+    image: breakwater:dev
+    command: python -m bench.mock_provider.server
+  gateway:
+    image: breakwater:dev
+    command: ["sh", "-c", "python -m breakwater.cli migrate && exec python -m breakwater.cli serve"]
+    environment:
+      BREAKWATER_CONFIG: /cfg/breakwater.toml
+      DATABASE_URL: postgresql://breakwater:breakwater@postgres:5432/breakwater
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes: ["../breakwater.example.toml:/cfg/breakwater.toml:ro"]
+    ports: ["127.0.0.1:8000:8000", "127.0.0.1:8001:8001"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      mock: {condition: service_started}
+      jaeger: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"]
+      start_period: 30s
+      start_interval: 1s
+      interval: 30s
+volumes: {pg: {}}

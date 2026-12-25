@@ -1,0 +1,12 @@
+caught    src/breakwater/providers/base.py|if not finished:|if False:|tests/test_providers.py  <- FAILED tests/test_providers.py::test_stream_that_just_stops_is_an_error[OpenAICompatible]
+caught    src/breakwater/routing/retry.py|if self.balance < 1:|if False:|tests/test_gateway_rest.py -k budget  <- FAILED tests/test_gateway_rest.py::test_no_retry_once_the_budget_is_spent
+caught    src/breakwater/transport/rest.py|        me.cancel\(\)|        pass|tests/test_gateway_rest.py -k cancel  <- FAILED tests/test_gateway_rest.py::test_client_cancel_closes_upstream_within_a_second[True]
+caught    src/breakwater/routing/breaker.py|OPEN_AT_FAILURES = 10|OPEN_AT_FAILURES = 1000|tests/test_gateway_rest.py tests/test_routing.py  <- FAILED tests/test_gateway_rest.py::test_all_500s_from_one_provider_
+caught    src/breakwater/transport/convert.py|seed=opt\(p, "seed"\)|seed=p.seed or None|tests/test_parity.py -k zero  <- FAILED tests/test_parity.py::test_requests[zero
+caught    src/breakwater/core/pipeline.py|if e.kind is Kind.CLIENT_ERROR:|if False:|tests/test_gateway_rest.py -k client_error  <- FAILED tests/test_gateway_rest.py::test_client_error_is_not_retried
+caught    src/breakwater/transport/rest.py|last = b"data: " \+ error_body\(e\)|last = b"data: [DONE]"|tests/test_gateway_rest.py -k mid_stream  <- FAILED tests/test_gateway_rest.py::test_mid_stream_failure_is_r
+caught    src/breakwater/core/pipeline.py|dep.health.limited_until = time.monotonic\(\) \+ wait|pass|tests/test_gateway_rest.py -k retry_after  <- FAILED tests/test_gateway_rest.py::test_retry_after_is_honoured
+caught    src/breakwater/providers/gemini.py|and not p.thought||tests/test_providers.py -k gemini  <- FAILED tests/test_providers.py::test_gemini_unary_reply
+caught    src/breakwater/authz/keys.py| AND revoked_at IS NULL||tests/test_storage_and_tracing.py -k keys  <- FAILED tests/test_storage_and_tracing.py::test_keys
+caught    src/breakwater/transport/convert.py|tool_choice=choice, |tool_choice=None, |tests/test_parity.py -k tool  <- FAILED tests/test_parity.py::test_requests[tools-unary]
+caught    src/breakwater/core/pipeline.py|tracer.start_as_current_span\("routing", root\)|tracer.start_as_current_span("routing", trace.set_span_in_context(trace.INVALID_SPAN))|tests/test_storage_and_tracing.py
