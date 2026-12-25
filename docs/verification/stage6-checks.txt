@@ -5,14 +5,14 @@ source ./env.sh && uv run mypy
 docker compose -f tests/compose.yaml up -d --wait
 All checks passed!
 93 files already formatted
- Container breakwater-test-postgres-1 Running 
  Container breakwater-test-redis-1 Running 
  Container breakwater-test-jaeger-1 Running 
+ Container breakwater-test-postgres-1 Running 
+ Container breakwater-test-jaeger-1 Waiting 
  Container breakwater-test-postgres-1 Waiting 
  Container breakwater-test-redis-1 Waiting 
- Container breakwater-test-jaeger-1 Waiting 
- Container breakwater-test-jaeger-1 Healthy 
  Container breakwater-test-postgres-1 Healthy 
+ Container breakwater-test-jaeger-1 Healthy 
  Container breakwater-test-redis-1 Healthy 
 Success: no issues found in 59 source files
 detector ready: /home/dellwww/breakwater/.tools/detector
@@ -26,6 +26,6 @@ bringing up nodes...
 ........................................................................ [ 71%]
 ........................................................................ [ 89%]
 .........................................                                [100%]
-401 passed in 82.28s (0:01:22)
+401 passed in 84.40s (0:01:24)
 make[1]: Leaving directory '/home/dellwww/breakwater/.tools/bench-tree'
 exit 0

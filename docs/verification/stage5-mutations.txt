@@ -2,12 +2,11 @@ caught    src/breakwater/authz/oauth.py|options=\{|options={"verify_aud": False,
 caught    src/breakwater/authz/oauth.py|audience=self._audience, issuer=self._issuer,|audience=self._audience,|tests/test_mcp.py -k bad_tokens  <- FAILED tests/test_mcp.py::test_bad_tokens_get_401
 caught    src/breakwater/mcp/proxy.py|if tool_hash\(offered\) != policy.tool_hash:|if False:|tests/test_mcp.py -k changed_description  <- FAILED tests/test_mcp.py::test_a_changed_description_blocks_the_tool_until_approved_again
 caught    src/breakwater/mcp/proxy.py|if policy.scope not in caller.scopes:|if False:|tests/test_mcp.py -k missing_scope  <- FAILED tests/test_mcp.py::test_missing_scope_is_a_logged_403
-caught    src/breakwater/mcp/proxy.py|if tool and tool_hash\(tool\) == p.tool_hash:|if tool:|tests/test_mcp.py -k changed_description  <- FAILED tests/test_mcp.py::test_a_changed_description_blocks_the_tool_until_approved_again
 caught    src/breakwater/mcp/proxy.py|if p.scope in caller.scopes and p.server|if p.server|tests/test_mcp.py -k list_shows  <- FAILED tests/test_mcp.py::test_list_shows_only_what_the_caller_may_use
-caught    src/breakwater/mcp/proxy.py|refusal = await self._decide\(caller, params.name\)|refusal = None|tests/test_mcp.py -k handler_checks  <- FAILED tests/test_mcp.py::test_the_handler_checks_again_by_itself
 caught    src/breakwater/mcp/proxy.py|return Redactor\(\).value\(arguments\)|return arguments|tests/test_mcp.py -k personal  <- FAILED tests/test_mcp.py::test_personal_data_is_redacted_before_it_is_logged
-caught    src/breakwater/mcp/upstream.py|key = None if shared else user|key = None|tests/test_mcp.py -k private_lists  <- FAILED tests/test_mcp.py::test_private_lists_are_not_shared_between_users
+caught    src/breakwater/mcp/proxy.py|if tool and tool_hash\(tool\) == p.tool_hash:|if tool:|tests/test_mcp.py -k changed_description  <- FAILED tests/test_mcp.py::test_a_changed_description_blocks_the_tool_until_approved_again
 caught    src/breakwater/mcp/upstream.py|asked \+ ttl|asked + 9999|tests/test_mcp.py -k ttl  <- FAILED tests/test_mcp.py::test_ttl_zero_is_not_cached_and_ttl_runs_out
+caught    src/breakwater/mcp/upstream.py|key = None if shared else user|key = None|tests/test_mcp.py -k private_lists  <- FAILED tests/test_mcp.py::test_private_lists_are_not_shared_between_users
 caught    src/breakwater/mcp/proxy.py|await asyncio.shield\(writing\)|writing.cancel()|tests/test_mcp.py -k hangs_up  <- FAILED tests/test_mcp.py::test_a_caller_that_hangs_up_still_leaves_a_result
 caught    src/breakwater/mcp/upstream.py|if len\(self._restarts\) > self._cfg.max_restarts:|if False:|tests/test_mcp.py -k capped  <- FAILED tests/test_mcp.py::test_restarts_are_capped
 caught    src/breakwater/limits/lease.lua|math.min\(burst, tokens|math.min(burst * 9, tokens|tests/test_limits.py  <- FAILED tests/test_limits.py::test_four_replicas_stay_within_the_bound[1]
@@ -18,10 +17,9 @@ caught    src/breakwater/audit/chain.py| FOR UPDATE||tests/test_audit.py -k conc
 caught    src/breakwater/audit/verify.py|if next_hash\(previous, row\["event"\]\) != row\["row_hash"\]:|if False:|tests/test_audit.py  <- FAILED tests/test_audit.py::test_verify_names_the_first_broken_row[UPDATE
 caught    src/breakwater/limits/lease.py|want = self._batch\(\) - self.held\(\)|want = self._batch()|tests/test_limits.py  <- FAILED tests/test_limits.py::test_never_holds_more_than_one_batch
 caught    src/breakwater/limits/lease.py|while self._leases and self._leases\[0\]\[1\] <= now:|while False:|tests/test_limits.py  <- FAILED tests/test_limits.py::test_leases_expire_and_are_not_spent_late
-caught    src/breakwater/guard/pii.py|if not valid\(value\):|if False:|tests/test_pii.py  <- FAILED tests/test_pii.py::test_aadhaar_check_digit
 caught    src/breakwater/audit/verify.py|if expected\[sequence\] != row\["row_hash"\].hex\(\):|if False:|tests/test_audit.py  <- FAILED tests/test_audit.py::test_full_rewrite_is_caught_only_by_the_published_head
-caught    src/breakwater/audit/verify.py|if key is None or not a.check\(key\):|if False:|tests/test_audit.py  <- FAILED tests/test_audit.py::test_forged_and_contradicting_anchors
 caught    src/breakwater/audit/verify.py|if missing := \[s for s in expected if s > sequence\]:|if missing := []:|tests/test_audit.py  <- FAILED tests/test_audit.py::test_truncating_or_dropping_an_anchored_chain_is_caught
+caught    src/breakwater/audit/verify.py|if key is None or not a.check\(key\):|if False:|tests/test_audit.py  <- FAILED tests/test_audit.py::test_publishing_survives_tags_and_stalled_connections
 caught    src/breakwater/mcp/launcher.py|            os.killpg\(0, signal.SIGKILL\)\n        except|            return 1\n        except|tests/test_mcp.py -k lives_on  <- FAILED tests/test_mcp.py::test_the_end_of_a_server_is_noticed_though_its_child_lives_on
 caught    src/breakwater/mcp/upstream.py|        self._client = None\n        self._ready.clear\(\)\n        self._broken.set|        self._broken.set|tests/test_mcp.py -k crash  <- FAILED tests/test_mcp.py::test_a_crash_is_reported_not_repeated_and_the_server_comes_back
 caught    src/breakwater/mcp/upstream.py|                    self.gave_up = False|                    pass|tests/test_mcp.py -k tried_again  <- FAILED tests/test_mcp.py::test_a_server_given_up_on_is_tried_again_later
@@ -31,21 +29,21 @@ caught    src/breakwater/mcp/proxy.py|if len\(text\) <= MAX_LOGGED:|if True:|tes
 caught    src/breakwater/mcp/proxy.py|if _depth\(message\) > MAX_DEPTH:|if False:|tests/test_mcp.py -k cannot_be_logged  <- FAILED tests/test_mcp.py::test_what_cannot_be_logged_is_not_accepted[bad3]
 caught    src/breakwater/guard/pii.py|\(\?<!\[\\w-\]\)eyJ|\\beyJ|tests/test_pii.py -k quick  <- FAILED tests/test_pii.py::test_long_input_is_quick[-eyJ]
 caught    src/breakwater/audit/verify.py|report.waiting_minutes = |_ = |tests/test_audit.py -k waiting  <- FAILED tests/test_audit.py::test_rows_waiting_long_for_a_head_are_pointed_out
+caught    src/breakwater/audit/anchor.py|if a in known or a.check\(key\):|if True:|tests/test_audit.py -k talk  <- FAILED tests/test_audit.py::test_the_database_cannot_talk_the_publisher_out_of_publishing
 caught    src/breakwater/cli.py|if not anchors:|if False:|tests/test_audit.py -k commands  <- FAILED tests/test_audit.py::test_the_commands
 caught    src/breakwater/guard/pii.py|while name in clean:|while False:|tests/test_mcp.py -k odd_refusals  <- 
-caught    src/breakwater/audit/verify.py|report.anchored, waiting_since = sequence, None|report.anchored = sequence|tests/test_audit.py -k "never_got or waiting"  <- no tests ran in 1.18s
+caught    src/breakwater/audit/verify.py|if waiting_since and publishing:|if waiting_since:|tests/test_audit.py -k never_got  <- FAILED tests/test_audit.py::test_a_chain_that_never_got_a_head_is_pointed_out
 caught    src/breakwater/audit/anchor.py|"--text",|"--no-color",|tests/test_audit.py -k ordinary_push  <- FAILED tests/test_audit.py::test_heads_removed_by_an_ordinary_push_still_count
 caught    src/breakwater/audit/verify.py|if waiting_since and publishing:|if waiting_since and expected:|tests/test_audit.py -k never_got  <- FAILED tests/test_audit.py::test_a_chain_that_never_got_a_head_is_pointed_out
-caught    src/breakwater/audit/verify.py|if waiting_since and publishing:|if waiting_since:|tests/test_audit.py -k never_got  <- FAILED tests/test_audit.py::test_a_chain_that_never_got_a_head_is_pointed_out
 caught    src/breakwater/audit/anchor.py|== "true":|== "":|tests/test_audit.py -k ordinary_push  <- FAILED tests/test_audit.py::test_heads_removed_by_an_ordinary_push_still_count
-caught    src/breakwater/mcp/upstream.py|if r\[0\] is not client\}|}|tests/test_mcp.py -k hide_a_crash  <- FAILED tests/test_mcp.py::test_hanging_up_does_not_hide_a_crash
 caught    src/breakwater/cli.py|if r.waiting_minutes > 10:|if False:|tests/test_audit.py -k commands  <- FAILED tests/test_audit.py::test_the_commands
+caught    src/breakwater/mcp/upstream.py|if r\[0\] is not client\}|}|tests/test_mcp.py -k hide_a_crash  <- FAILED tests/test_mcp.py::test_hanging_up_does_not_hide_a_crash
 caught    src/breakwater/mcp/proxy.py|read_body\(receive, MAX_BODY\)|read_body(receive)|tests/test_mcp.py -k cannot_be_logged  <- FAILED tests/test_mcp.py::test_what_cannot_be_logged_is_not_accepted[bad2]
 caught    src/breakwater/audit/anchor.py|"--full-history", ||tests/test_audit.py -k ordinary_push  <- FAILED tests/test_audit.py::test_heads_removed_by_an_ordinary_push_still_count
 caught    src/breakwater/audit/anchor.py|, RecursionError||tests/test_audit.py -k talk  <- FAILED tests/test_audit.py::test_the_database_cannot_talk_the_publisher_out_of_publishing
 caught    src/breakwater/audit/anchor.py|"--replace", ||tests/test_audit.py -k others_push  <- FAILED tests/test_audit.py::test_publishing_survives_what_others_push[replace_with_file]
 caught    src/breakwater/mcp/upstream.py|                ended\(\)|                pass|tests/test_mcp.py -k without_waiting  <- FAILED tests/test_mcp.py::test_a_dead_server_is_noticed_and_restarted_without_waiting_for_a_call
-caught    src/breakwater/audit/anchor.py|if a not in there\]|if False]|tests/test_audit.py -k others_push  <- FAILED tests/test_audit.py::test_publishing_survives_what_others_push[ignore]
+caught    src/breakwater/audit/anchor.py|if a not in there\]|if False]|tests/test_audit.py -k others_push  <- FAILED tests/test_audit.py::test_publishing_survives_what_others_push[replace_with_file]
 caught    src/breakwater/mcp/upstream.py|until = time.monotonic\(\) \+ self._cfg.timeout  # hang|until = 0.0  # hang|tests/test_mcp.py -k hide_a_crash  <- FAILED tests/test_mcp.py::test_hanging_up_does_not_hide_a_crash
 caught    src/breakwater/cli.py|if at and seen != tool_hash\(tools\[n\]\).hex\(\):|if False:|tests/test_mcp.py -k looked_at  <- FAILED tests/test_mcp.py::test_approving_needs_the_tool_that_was_looked_at
 caught    src/breakwater/cli.py|if at and seen != tool_hash\(tools\[n\]\).hex\(\):|if seen and seen != tool_hash(tools[n]).hex():|tests/test_mcp.py -k looked_at  <- FAILED tests/test_mcp.py::test_approving_needs_the_tool_that_was_looked_at
@@ -54,10 +52,13 @@ caught    src/breakwater/mcp/upstream.py|max\(until, now \+ LINGER\)|until|tests
 caught    src/breakwater/mcp/upstream.py|if client is not self._client:\n            return|if False:\n            return|tests/test_mcp.py -k right_after  <- FAILED tests/test_mcp.py::test_a_call_answers_for_a_crash_right_after_it
 caught    src/breakwater/mcp/upstream.py|if c is client and until > now\}|if c is client}|tests/test_mcp.py -k right_after  <- FAILED tests/test_mcp.py::test_a_call_answers_for_a_crash_right_after_it
 caught    src/breakwater/audit/anchor.py|"--no-tags", ||tests/test_audit.py -k tags  <- FAILED tests/test_audit.py::test_publishing_survives_tags_and_stalled_connections
+caught    src/breakwater/audit/anchor.py|if a in known or a.check\(key\):|if a.check(key):|tests/test_audit.py -k slow_publishing  <- FAILED tests/test_audit.py::test_old_heads_do_not_slow_publishing_down
 caught    src/breakwater/audit/anchor.py|if a not in there\]|if a not in set(public)]|tests/test_audit.py -k slow_publishing  <- FAILED tests/test_audit.py::test_old_heads_do_not_slow_publishing_down
 caught    src/breakwater/audit/anchor.py|, timeout=GIT_SECONDS||tests/test_audit.py -k tags  <- FAILED tests/test_audit.py::test_publishing_survives_tags_and_stalled_connections
 caught    src/breakwater/audit/anchor.py|if before and before.sequence > h\["sequence"\]:|if False:|tests/test_audit.py -k got_shorter  <- FAILED tests/test_audit.py::test_a_chain_that_got_shorter_is_not_published
 caught    src/breakwater/audit/verify.py|if time.tzinfo is None:|if False:|tests/test_audit.py -k may_hold  <- FAILED tests/test_audit.py::test_a_rewritten_row_may_hold_anything[{"time":"2026-12-25T10:00:00"}]
+caught    src/breakwater/audit/anchor.py|os.killpg\(p.pid, signal.SIGKILL\)|p.kill()|tests/test_audit.py -k tags  <- FAILED tests/test_audit.py::test_publishing_survives_tags_and_stalled_connections
 caught    src/breakwater/mcp/upstream.py|            until = time.monotonic\(\) \+ self._cfg.timeout\n            await|            await|tests/test_mcp.py -k right_after  <- FAILED tests/test_mcp.py::test_a_call_answers_for_a_crash_right_after_it
-caught    src/breakwater/audit/anchor.py|if a in known or a.check\(key\):|if True:|tests/test_audit.py -k talk  <- FAILED tests/test_audit.py::test_the_database_cannot_talk_the_publisher_out_of_publishing
-caught    src/breakwater/audit/anchor.py|if a in known or a.check\(key\):|if a.check(key):|tests/test_audit.py -k slow_publishing  <- FAILED tests/test_audit.py::test_old_heads_do_not_slow_publishing_down
+caught    src/breakwater/audit/anchor.py|await publish\(pool, key, clone, checked\)|await publish(pool, key, clone, set())|tests/test_audit.py -k goes_on  <- FAILED tests/test_audit.py::test_publish_forever_goes_on_and_remembers
+caught    src/breakwater/audit/anchor.py|await bounded\(recorded\)|await recorded|tests/test_audit.py -k stuck_database  <- FAILED tests/test_audit.py::test_publishing_does_not_wait_for_a_stuck_database
+caught    src/breakwater/audit/verify.py|report.anchored, waiting_since = sequence, None|report.anchored = sequence|tests/test_audit.py -k "never_got or waiting"  <- FAILED tests/test_audit.py::test_rows_waiting_long_for_a_head_are_pointed_out
