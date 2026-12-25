@@ -20,7 +20,11 @@ APPROVAL_KEY = "breakwater/approval"
 TTL_SECONDS = 24 * 3600  # since the last call. A session idle for longer starts clean, taint included
 APPROVAL_SECONDS = 600
 TOO_MUCH = "\0"  # stands for arguments too long to keep. From then on no result vouches for anything
-MAX_TEXTS, MAX_CHARS = 200, 50_000  # What does not fit cannot prove an origin, so the user is asked
+MAX_TEXTS, MAX_CHARS, MAX_TOTAL = (
+    200,
+    50_000,
+    500_000,
+)  # What does not fit cannot prove an origin, so the user is asked
 
 NUMBER = """
 local out = {}
@@ -73,21 +77,34 @@ class SessionStore:
         parts = "".join(f"{len(p)}:{p}" for p in (tenant, subject, session))
         return "session:" + hashlib.sha256(parts.encode()).hexdigest()
 
-    async def _add(self, key: str, text: str) -> None:
-        if len(text) <= MAX_CHARS and await self._redis.scard(key) < MAX_TEXTS:  # type: ignore[misc]
+    async def _fits(self, key: str, part: str, text: str) -> bool:
+        if len(text) > MAX_CHARS:
+            return False
+        async with self._redis.pipeline(transaction=True) as p:
+            p.hincrby(f"{key}:size", part, len(text))
+            p.expire(f"{key}:size", TTL_SECONDS)
+            total, _ = await p.execute()
+        return bool(total <= MAX_TOTAL)
+
+    async def _add(self, key: str, part: str, text: str) -> None:
+        name = f"{key}:{part}"
+        if await self._redis.sismember(name, text) or await self._redis.scard(name) >= MAX_TEXTS:  # type: ignore[misc]
+            return
+        if await self._fits(key, part, text):
             async with self._redis.pipeline(transaction=True) as p:
-                p.sadd(key, text)
-                p.expire(key, TTL_SECONDS)
+                p.sadd(name, text)
+                p.expire(name, TTL_SECONDS)
                 await p.execute()
 
     async def add_user(self, key: str, text: str) -> None:
-        await self._add(f"{key}:user", text)
+        await self._add(key, "user", text)
 
     async def add_sent(self, key: str, arguments: Any) -> None:
         """What the model is about to send to a tool. Nothing can be left out here: see add_trusted."""
         text = "\n".join(str(v) for v in leaves(arguments) if v is not None)
+        fits = await self._fits(key, "sent", text)
         async with self._redis.pipeline(transaction=True) as p:
-            p.rpush(f"{key}:sent", text if len(text) <= MAX_CHARS else TOO_MUCH)
+            p.rpush(f"{key}:sent", text if fits else TOO_MUCH)
             p.expire(f"{key}:sent", TTL_SECONDS)
             await p.execute()
 
@@ -95,7 +112,7 @@ class SessionStore:
         """Kept with the number of calls before it, since only what was sent earlier can be an echo."""
         sent = await self._redis.llen(f"{key}:sent")  # type: ignore[misc]
         if sent <= MAX_TEXTS and TOO_MUCH.encode() not in await self._redis.lrange(f"{key}:sent", 0, -1):  # type: ignore[misc]
-            await self._add(f"{key}:trusted", json.dumps([text, sent]))
+            await self._add(key, "trusted", json.dumps([text, sent]))
 
     async def taint(self, key: str, why: str) -> None:
         async with self._redis.pipeline(transaction=True) as p:
@@ -109,7 +126,13 @@ class SessionStore:
             p.smembers(f"{key}:trusted")
             p.smembers(f"{key}:taint")
             p.lrange(f"{key}:sent", 0, MAX_TEXTS)
-            for part in ("user", "trusted", "taint", "sent"):  # one lifetime: taint must not run out first
+            for part in (
+                "user",
+                "trusted",
+                "taint",
+                "sent",
+                "size",
+            ):  # one lifetime: taint must not run out first
                 p.expire(f"{key}:{part}", TTL_SECONDS)
             user, trusted, why, sent, *_ = await p.execute()
         return Session(

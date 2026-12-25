@@ -67,6 +67,8 @@ async def call_tool(ctx, params):
         return CallToolResult(content=[], structured_content={"a": [text]})
     if (state / "with_meta").exists():
         return CallToolResult(content=[], _meta={"note": text})
+    if (state / "block_meta").exists():
+        return CallToolResult(content=[TextContent(type="text", text="ok", _meta={"note": text})])
     if (state / "image").exists():
         return CallToolResult(content=[ImageContent(type="image", data="AA==", mime_type="image/png")])
     return CallToolResult(content=[TextContent(type="text", text=text)], is_error=params.name == "fail")

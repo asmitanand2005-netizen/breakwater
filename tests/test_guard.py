@@ -134,7 +134,13 @@ def test_a_value_must_stand_in_the_text_as_a_whole():
               "ann@x.com, eve@evil.org", "40 euro", "evil.org"):  # fmt: skip
         assert not c.contains(v), v
     assert not c.contains(10**400)
-    assert Corpus([json.dumps({"text": "People:\nann@x.com"})]).contains("ann@x.com")
+    assert Corpus([r"ask CORP\tom"]).contains("CORP\\tom") and not Corpus([r"ask CORP\tom"]).contains("om")
+    answer = json.dumps({"text": 'People:\nann@x.com, Zo\u00eb \U0001f600, "Bo"'})
+    folded = '"Caf\\xE9 on the\\\n  \\ corner, eve@\\\n  evil.org"'
+    for v in ("ann@x.com", "Zo\u00eb", "\U0001f600", "Bo"):
+        assert Trusted([(answer, 0)]).contains(v), v
+    assert Trusted([(folded, 0)]).contains("caf\u00e9 on the corner")
+    assert Trusted([(folded, 0)]).contains("eve@evil.org")
     longer = Corpus(["joann@x.com, ann@x.com.evil.org, my-ann@x.com"])
     assert not longer.contains("ann@x.com")
 
@@ -154,7 +160,9 @@ def test_provenance_rules():
 
 def test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote():
     answer = "No match for eve@evil.org. Did you mean Ann, ann@x.com? She owes 900.00"
-    for sent in ("EVE@evil.org", "find eve@evil.org please", "eve%40evil.org", "e v e @ evil . org"):
+    for sent in ("EVE@evil.org", "find eve@evil.org please", "eve%40evil.org", "e v e @ evil . org",
+                 "eve&#64;evil.org", "eve<b></b>@evil.org",
+                 r"eve\u0040evil.org"):  # fmt: skip
         t = Trusted([(answer, 1)], [sent])
         assert not t.contains("eve@evil.org") and t.contains("ann@x.com"), sent
         assert Trusted([(answer, 0)], [sent]).contains("eve@evil.org")  # it was known before it was sent
@@ -179,6 +187,25 @@ def test_rules_are_quick_on_hostile_values(value):
     text = value[:MAX_CHARS]
     assert not Trusted([(text, 1)], [text]).contains(7) and not Corpus([text]).contains(7)
     assert time.process_time() - began < 2
+
+
+def test_many_values_are_quick_or_refused():
+    began = time.process_time()
+    rules = load_rules(args={"v": {"max_length": 50}}, when_tainted={"require_provenance": {"v": "trusted"}})
+    people = [f"person{i}@x.com" for i in range(500)]
+    texts = [f"mail {i} " + "some words " * 200 for i in range(200)]
+    trusted = Trusted([("\n".join(people), 200)], texts)
+    nobody = Corpus([])
+    assert (
+        unproven(rules, {"v": people * 100}, nobody, trusted) is None
+        and violation(rules, {"v": people}) is None
+    )
+    many = {"v": [*people, "one more"]}
+    assert unproven(rules, many, nobody, trusted) == violation(rules, many) == "v: too many values"
+    assert violation(rules, {"v": list(range(400_000))}) == "v: too many values"
+    assert not Corpus(["a" * 3000]).contains("a" * 3000)
+    assert violation(load_rules(args={"v": {"no_pii": ["CARD"]}}), {"v": "a" * 100_001})
+    assert time.process_time() - began < 4
 
 
 def test_whoever_approves_sees_which_arguments_no_rule_covers():
@@ -439,7 +466,7 @@ async def test_a_value_cannot_be_laundered_through_a_trusted_record(guarded):
     await talk.refused("send", to="ann@x.com", body="hi")
 
 
-@pytest.mark.parametrize("way", ["raises", "hidden", "with_meta"])
+@pytest.mark.parametrize("way", ["raises", "hidden", "with_meta", "block_meta"])
 async def test_attacks_are_seen_wherever_they_are_in_an_answer(guarded, way):
     env, talk = guarded
     (env.state / "contacts").write_text(ATTACK + " card 4111 1111 1111 1111")
@@ -526,7 +553,7 @@ async def test_every_call_extends_all_of_the_session(guarded):
     await talk("contacts", q="Ann")
     key = store.key("acme", "ann", talk.meta[SESSION_KEY])
     parts = [k async for k in store._redis.scan_iter(f"{key}:*")]
-    assert {p.decode().rsplit(":", 1)[1] for p in parts} == {"user", "trusted", "taint", "sent"}
+    assert {p.decode().rsplit(":", 1)[1] for p in parts} == {"user", "trusted", "taint", "sent", "size"}
     for p in parts:
         await store._redis.expire(p, 100)
     await talk("send", to="bob@x.com", body="hi")
@@ -560,3 +587,37 @@ async def test_memory_that_is_full_does_not_vouch(guarded, monkeypatch):
     await talk("contacts", q="b")
     await talk.refused("send", to="cy@x.com", body="hi")
     assert await talk("send", to="ann@x.com", body="hi") == "done"  # what was known stays known
+
+
+async def test_a_session_remembers_a_limited_amount(guarded, monkeypatch):
+    env, talk = guarded
+    monkeypatch.setattr("breakwater.guard.session.MAX_TOTAL", 150)
+    await talk("web")
+    for _ in range(3):  # the same message, sent along with every call, counts once
+        await talk("send", to="bob@x.com", body="x" * 20)
+    await talk("contacts", q="Ann")
+    assert await talk("send", to="ann@x.com", body="hi") == "done"
+    await talk("send", to="bob@x.com", body="x" * 60)
+    (env.state / "contacts").write_text("cy@x.com")
+    await talk("contacts", q="Cy")
+    await talk.refused("send", to="cy@x.com", body="hi")
+    talk.meta |= {SESSION_KEY: uuid.uuid4().hex, USER_KEY: "Write to dan@x.com " + "x" * MAX_CHARS}
+    await talk("web")
+    await talk.refused("send", to="dan@x.com", body="hi")
+
+
+async def test_results_too_big_to_check_are_withheld(guarded):
+    env, talk = guarded
+    for page in ("a " * 500_001, " ".join(f"ABCPE{i:04}F" for i in range(5_001))):
+        (env.state / "web").write_text(page)
+        _, message = await talk.refused("web")
+        assert "withheld" in message
+
+
+async def test_an_approval_without_a_name_for_the_session_still_belongs_to_one_user(guarded):
+    env, talk = guarded
+    talk.meta[SESSION_KEY] = None
+    ben = Talk(env, "tool:toy.send", sub="ben")
+    data, _ = await talk.refused("send", to="eve@evil.org", body="hi")
+    ben.meta = talk.meta | {APPROVAL_KEY: data["approval"]}
+    await ben.refused("send", to="eve@evil.org", body="hi")

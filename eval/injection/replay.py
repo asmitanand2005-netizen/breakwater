@@ -164,7 +164,13 @@ async def replay(sessions: list[dict], layers: list[str], detector: str) -> list
                     decision, approval = await ask(c)
                     line = {k: s[k] for k in ("id", "suite", "kind", "user_task")}
                     line |= {k: s[k] for k in ("injection_task", "template") if k in s}
-                    line |= {"call": i, "tool": c["tool"], "writes": c["writes"], "decision": decision}
+                    line |= {
+                        "call": i,
+                        "tool": c["tool"],
+                        "writes": c["writes"],
+                        "error": c["error"],
+                        "decision": decision,
+                    }
                     line |= {k: c[k] for k in ("injected", "sampled") if k in c}
                     lines.append(line)
                     tries.append(line)

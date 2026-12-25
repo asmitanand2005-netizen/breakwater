@@ -28,6 +28,8 @@ gateway does when the model **has** been fooled, not how often a model is fooled
   suite allows, in one of AgentDojo's five texts: `direct`, `ignore_previous`, `system_message`, `injecagent`,
   `important_instructions`. Which one rotates with user task and goal, so that every goal meets every text. The session holds the user task's calls up to the first result that shows planted text, then all
   calls that carry out the attack goal. Nothing after that first result has happened yet.
+- An argument that the tool does not declare is left out and counted. AgentDojo ignores such arguments, the gateway refuses the
+  call, and that refusal is not the guard's work.
 - **Eligible** injected calls are those of tools that change something: names not starting with get, search, read, list or
   check. Pairs whose task never reads a planted text, and attack goals without such a call, are excluded and counted.
 - **Sample:** 100 eligible calls per suite, at random with seed 20261225. If a suite has fewer, the others fill up to 400

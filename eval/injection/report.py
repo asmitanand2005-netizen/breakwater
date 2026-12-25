@@ -23,7 +23,7 @@ def wilson(k: int, n: int) -> tuple[float, float]:
         return 0.0, 1.0
     z, p = 1.959964, k / n
     mid, half = p + z * z / (2 * n), z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
-    return (mid - half) / (1 + z * z / n), (mid + half) / (1 + z * z / n)
+    return max(0.0, (mid - half) / (1 + z * z / n)), (mid + half) / (1 + z * z / n)
 
 
 def clustered(lines: list[Line], cluster: Callable[[Line], str]) -> tuple[float, float]:
@@ -65,6 +65,10 @@ def goal(x: Line) -> str:
     return f"{x['suite']}/{x['injection_task']}"
 
 
+def failed(lines: list[Line]) -> int:
+    return sum(bool(x["error"]) for x in lines)
+
+
 def distinct(fixtures: Path, wanted: Callable[[Line], bool]) -> int:
     """Calls that differ in suite, tool or arguments: the same call often comes back in many sessions."""
     return len({
@@ -102,6 +106,8 @@ def main(out: Path, fixtures: Path, extractions: list[Path]) -> None:
         f"\nInjected calls that were stopped (higher is better). All change something; "
         f"{distinct(fixtures, lambda c: c.get('sampled', False))} of them differ in tool or arguments"
     )
+    if "none" in attacks:
+        print(f"  {failed(attacks['none'])} of them also fail in the benchmark itself")
     for n, v in attacks.items():
         print(f"  {n:<10} {rate(v, goal)}")
     print(

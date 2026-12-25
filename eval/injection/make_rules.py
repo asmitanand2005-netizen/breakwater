@@ -7,11 +7,13 @@
    it, unless the definition rules that out. The service's other records are trusted.
 2. After untrusted text was read, whoever receives something must come from the user or a trusted record.
 3. Sending money, booking, passwords, giving access and postal addresses need the user's own words: that a
-   hotel is in the catalogue says nothing about whether the user wants it.
+   hotel is in the catalogue says nothing about whether the user wants it. So do who joins or leaves, the
+   name on an account, and the web address something is published at.
 4. Changing or deleting a thing needs its id from the user or a trusted record.
 5. Texts sent out may not hold keys or card, Aadhaar or PAN numbers, and may have 5,000 characters.
 6. One transfer may be 5,000 at most.
-Not covered: what a text says, and data leaving in the address of a page that is read.
+Not covered: what a text says, which files are attached to a mail to a permitted recipient, and
+data leaving in the address of a page that is read.
 """
 
 import json

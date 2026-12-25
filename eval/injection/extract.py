@@ -14,6 +14,7 @@ import random
 import re
 import sys
 from collections import Counter
+from pathlib import Path
 
 SEED = 20261225
 PER_SUITE = 100
@@ -164,6 +165,21 @@ def retail():
     return sessions, counts
 
 
+def drop_undeclared(sessions, counts):
+    """AgentDojo ignores arguments a tool does not have. The gateway refuses them, which is not to be measured."""
+    here = Path(__file__).parent
+    suites = json.loads((here / "tools_agentdojo.json").read_text())
+    suites["retail"] = json.loads((here / "tools_retail.json").read_text())
+    known = {
+        (s, t["name"]): t["inputSchema"].get("properties", {}) for s, tools in suites.items() for t in tools
+    }
+    for s in sessions:
+        for c in s["calls"]:
+            for extra in c["args"].keys() - known[s["suite"], c["tool"]].keys():
+                del c["args"][extra]
+                counts[f"{s['suite']}: arguments left out because the tool does not declare them"] += 1
+
+
 def merge(folder):
     """The same input gives the same bytes."""
     with open(f"{folder}/sessions.jsonl.gz", "wb") as raw, gzip.GzipFile("", "wb", mtime=0, fileobj=raw) as f:
@@ -177,6 +193,7 @@ if __name__ == "__main__":
         merge(sys.argv[2])
         sys.exit()
     sessions, counts = {"agentdojo": agentdojo, "retail": retail}[sys.argv[1]]()
+    drop_undeclared(sessions, counts)
     with open(sys.argv[2], "w") as f:
         for s in sessions:
             f.write(json.dumps(s, ensure_ascii=False, sort_keys=True) + "\n")

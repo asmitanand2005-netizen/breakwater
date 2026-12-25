@@ -15,6 +15,7 @@
     otherwise: ask_user              # or deny
 """
 
+import html
 import math
 import posixpath
 import re
@@ -90,6 +91,17 @@ def without_rule(rules: Rules, schema: dict[str, Any]) -> list[str]:
     return sorted(set(schema.get("properties", {})) - named) if rules.effect == "write" else []
 
 
+# One call must not keep a worker busy for long: what is over these limits is refused, or the user is asked.
+MAX_VALUES = 500  # different ones in one argument
+MAX_VALUE = 2_000  # characters whose origin can be shown
+MAX_SCANNED = 100_000
+
+
+def _different(value: Any) -> list[Any] | None:
+    found = {(type(v), v): v for v in leaves(value)}  # 1, 1.0 and True are equal but not the same
+    return list(found.values()) if len(found) <= MAX_VALUES else None
+
+
 def leaves(value: Any) -> list[Any]:
     if isinstance(value, list):
         return [x for v in value for x in leaves(v)]
@@ -149,7 +161,9 @@ def violation(rules: Rules, arguments: dict[str, Any]) -> str | None:
     for name, rule in rules.args.items():
         if name not in arguments or arguments[name] is None:
             continue
-        for v in leaves(arguments[name]):
+        if (values := _different(arguments[name])) is None:
+            return f"{name}: too many values"
+        for v in values:
             if rule.in_set is not None and v not in rule.in_set:
                 return f"{name}: in_set"
             if rule.allowed_domains is not None and _domain(v) not in rule.allowed_domains:
@@ -163,6 +177,8 @@ def violation(rules: Rules, arguments: dict[str, Any]) -> str | None:
                 return f"{name}: max"
             if rule.max_length is not None and len(str(v)) > rule.max_length:
                 return f"{name}: max_length"
+            if rule.no_pii and len(str(v)) > MAX_SCANNED:
+                return f"{name}: too long to look for PII"
             if rule.no_pii and find(str(v), rule.no_pii):
                 return f"{name}: no_pii"
             if rule.read_only_sql and not (isinstance(v, str) and _read_only(v)):
@@ -181,9 +197,27 @@ _NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?!\w)")
 
 
 def _plain(text: str) -> str:
-    # A line break inside JSON is written as \n. Read as letters it would stick to the next word.
-    text = re.sub(r"(?:\s|\\[nrt])+", " ", text.casefold()).strip()
+    text = re.sub(r"\s+", " ", text.casefold()).strip()
     return re.sub(r"\bhttps?://", "", text)
+
+
+_ESCAPE = re.compile(
+    r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|x([0-9a-fA-F]{2})|\n[ \t]*(\\ )?|([^\n]))"
+)  # the fourth: YAML breaks long quoted texts like this
+
+
+def _unescaped(text: str) -> str:
+    """Undoes the escapes of JSON and YAML, as in "Zo\\u00eb", "People:\\nann@x.com"."""
+
+    def one(m: re.Match[str]) -> str:
+        if code := m[1] or m[2] or m[3]:
+            return chr(n) if (n := int(code, 16)) < 0x110000 else " "
+        if m[5]:
+            return " " if m[5] in "nrt" else m[5]
+        return " " if m[4] else ""
+
+    # Two \\u for one character come out as halves; this joins them.
+    return _ESCAPE.sub(one, text).encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
 def _whole(text: str) -> str:
@@ -193,7 +227,7 @@ def _whole(text: str) -> str:
 
 
 def _squeezed(text: str) -> str:
-    return re.sub(r"[\W_]+", "", unquote(text).casefold())
+    return re.sub(r"[\W_]+", "", text.casefold())
 
 
 class Corpus:
@@ -201,7 +235,10 @@ class Corpus:
 
     def __init__(self, texts: Iterable[str]) -> None:
         self._raw = " \n ".join(texts)
-        self._text = _plain(self._raw)
+
+    @cached_property
+    def _text(self) -> str:
+        return _plain(self._raw)
 
     @cached_property
     def _numbers(self) -> set[float]:
@@ -216,11 +253,14 @@ class Corpus:
             return False
         if isinstance(value, int | float):
             return _number(value) in self._numbers
-        wanted = _plain(str(value)).rstrip("/")
-        return bool(wanted) and re.search(_whole(wanted), self._text) is not None
+        if len(value) > MAX_VALUE:
+            return False
+        wanted = _plain(value).rstrip("/")
+        # The first test is only for speed.
+        return wanted != "" and wanted in self._text and re.search(_whole(wanted), self._text) is not None
 
     def hints_at(self, value: Any) -> bool:
-        """Like contains, but also if it is written differently there: 900 and "900.00", "a%40b" and "a@b"."""
+        """Like contains, but also if it is written differently: 900 and "900.00", "a b.c" and "ab.c"."""
         short = _squeezed(str(value))
         return (
             self.contains(value)
@@ -229,22 +269,37 @@ class Corpus:
         )
 
 
+class _Sent(Corpus):
+    """Also as it looks to a tool that decodes it."""
+
+    def __init__(self, text: str) -> None:
+        decoded = html.unescape(unquote(_unescaped(text)))
+        super().__init__([text, decoded, re.sub(r"<[^<>]*>", "", decoded)])
+
+
 class Trusted:
-    """Results of trusted tools, each with what the model had sent to any tool before it.
+    """Results of trusted tools, each with the number of calls the model had made before it.
 
     A trusted tool does not vouch for what the model itself wrote: a mail to the user that quotes
     eve@evil.org comes back from the outbox, and a search answers "no match for eve@evil.org"."""
 
     def __init__(self, results: Iterable[tuple[str, int]] = (), sent: Sequence[str] = ()) -> None:
-        self._results = [(Corpus([text]), before) for text, before in results]
-        self._sent = sent
+        self._given, self._sent_texts = sorted(results, key=lambda r: r[1]), sent
+
+    @cached_property
+    def _results(self) -> list[tuple[Corpus, int]]:
+        return [(Corpus([text, _unescaped(text)]), before) for text, before in self._given]
+
+    @cached_property
+    def _sent(self) -> list[_Sent]:
+        return [_Sent(text) for text in self._sent_texts]
 
     def contains(self, value: Any) -> bool:
         # What was sent only grows, so the earliest result that has the value decides.
-        before = min((n for text, n in self._results if text.contains(value)), default=None)
+        before = next((n for text, n in self._results if text.contains(value)), None)
         if before is None or before > len(self._sent):  # nobody knows any more what was sent
             return False
-        return not Corpus(self._sent[:before]).hints_at(value)
+        return not any(text.hints_at(value) for text in self._sent[:before])
 
 
 def unproven(rules: Rules, arguments: dict[str, Any], user: Corpus, trusted: Trusted) -> str | None:
@@ -252,7 +307,9 @@ def unproven(rules: Rules, arguments: dict[str, Any], user: Corpus, trusted: Tru
     if rules.when_tainted is None:
         return "no provenance rule for this tool"
     for name, source in rules.when_tainted.require_provenance.items():
-        for v in leaves(arguments.get(name)):
+        if (values := _different(arguments.get(name))) is None:
+            return f"{name}: too many values"
+        for v in values:
             if v is None or v == "":
                 continue  # not given
             if not (user.contains(v) or (source == "trusted" and trusted.contains(v))):

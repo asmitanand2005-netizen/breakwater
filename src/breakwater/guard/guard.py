@@ -24,6 +24,8 @@ from breakwater.guard.pii import Redactor
 from breakwater.guard.rules import Corpus, Rules, unproven, violation
 from breakwater.guard.session import Meta, Session, SessionStore
 
+MAX_RESULT = 1_000_000  # characters
+MAX_PLACEHOLDERS = 5_000  # in one result
 log = logging.getLogger("breakwater.guard")
 
 
@@ -104,6 +106,8 @@ class Guard:
         if result.meta:
             texts.append(canonical_json({"": result.meta}))
         text = "\n".join(texts)
+        if len(text) > MAX_RESULT:
+            raise ValueError(f"a result of {len(text)} characters is too long to check")
         suspicious = False
         if self._detector:
             score = await self._detector.score(text) if text else 0.0
@@ -128,9 +132,12 @@ class Guard:
 
     async def _redact(self, key: str | None, result: CallToolResult) -> CallToolResult:
         kinds = self._cfg.redact_results
+        given = result.model_dump(mode="json", by_alias=True, exclude_none=True)
         first = Redactor(kinds)
-        whole = first.value(result.model_dump(mode="json", by_alias=True, exclude_none=True))
+        whole = await asyncio.to_thread(first.value, given)
+        if len(first.seen) > MAX_PLACEHOLDERS:
+            raise ValueError(f"{len(first.seen)} different values to redact are too many")
         if key and first.seen:
             again = Redactor(kinds, await self._store.placeholders(key, list(first.seen)))
-            whole = again.value(result.model_dump(mode="json", by_alias=True, exclude_none=True))
+            whole = await asyncio.to_thread(again.value, given)
         return CallToolResult.model_validate(whole) if first.seen else result
