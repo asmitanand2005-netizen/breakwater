@@ -28,7 +28,7 @@ src/breakwater/mcp/proxy.py|, RedisError\) as e|) as e|tests/test_guard.py -k no
 src/breakwater/cli.py|raise SystemExit\(f"\{r.tool\} has no argument|print(f"{r.tool} has no argument|tests/test_guard.py
 src/breakwater/guard/guard.py|await self._store.add_sent\(key, arguments\)|pass|tests/test_guard.py -k laundered
 src/breakwater/guard/guard.py|and not result.is_error||tests/test_guard.py -k error_does_not
-src/breakwater/guard/guard.py|if result.meta:|if False:|tests/test_guard.py -k wherever
+src/breakwater/guard/guard.py|if k != SERVER_INFO\}:|if False}:|tests/test_guard.py -k wherever
 src/breakwater/guard/guard.py|if result.structured_content is not None:|if False:|tests/test_guard.py -k wherever
 src/breakwater/guard/guard.py|"key": key, "who"|"who"|tests/test_guard.py -k belongs
 src/breakwater/guard/guard.py|"tool": tool, "args"|"args"|tests/test_guard.py -k belongs
@@ -59,3 +59,4 @@ src/breakwater/guard/guard.py|if len\(text\) > MAX_RESULT:|if False:|tests/test_
 src/breakwater/guard/guard.py|if len\(first.seen\) > MAX_PLACEHOLDERS:|if False:|tests/test_guard.py -k too_big
 src/breakwater/guard/guard.py|for b in result.content if b.meta\]|for b in []]|tests/test_guard.py -k wherever
 src/breakwater/guard/guard.py|"who": \[tenant, subject\]|"who": []|tests/test_guard.py -k without_a_name
+src/breakwater/guard/guard.py|if k != SERVER_INFO\}:|}:|tests/test_guard.py -k exactly_what

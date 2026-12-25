@@ -606,6 +606,19 @@ async def test_a_session_remembers_a_limited_amount(guarded, monkeypatch):
     await talk.refused("send", to="dan@x.com", body="hi")
 
 
+async def test_the_detector_sees_exactly_what_the_tool_said(guarded, monkeypatch):
+    env, talk = guarded
+    seen = []
+
+    async def score(text):
+        seen.append(text)
+        return 0.0
+
+    monkeypatch.setattr(env.app.worker.mcp._guard._detector, "score", score)
+    await talk("web")
+    assert seen == ["A page about boats."]
+
+
 async def test_results_too_big_to_check_are_withheld(guarded):
     env, talk = guarded
     for page in ("a " * 500_001, " ".join(f"ABCPE{i:04}F" for i in range(5_001))):

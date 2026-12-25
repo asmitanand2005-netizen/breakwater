@@ -24,6 +24,7 @@ from breakwater.guard.pii import Redactor
 from breakwater.guard.rules import Corpus, Rules, unproven, violation
 from breakwater.guard.session import Meta, Session, SessionStore
 
+SERVER_INFO = "io.modelcontextprotocol/serverInfo"
 MAX_RESULT = 1_000_000  # characters
 MAX_PLACEHOLDERS = 5_000  # in one result
 log = logging.getLogger("breakwater.guard")
@@ -103,8 +104,9 @@ class Guard:
         texts += [canonical_json({"": b.meta}) for b in result.content if b.meta]
         if result.structured_content is not None:
             texts.append(canonical_json({"": result.structured_content}))
-        if result.meta:
-            texts.append(canonical_json({"": result.meta}))
+        # The SDK adds the server's name to every result. That would only shift the detector's scores.
+        if meta := {k: v for k, v in (result.meta or {}).items() if k != SERVER_INFO}:
+            texts.append(canonical_json({"": meta}))
         text = "\n".join(texts)
         if len(text) > MAX_RESULT:
             raise ValueError(f"a result of {len(text)} characters is too long to check")
