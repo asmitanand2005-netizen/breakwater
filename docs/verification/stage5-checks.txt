@@ -20,28 +20,10 @@ bringing up nodes...
 bringing up nodes...
 
 ........................................................................ [ 22%]
-........................................................................ [ 45%]
-........................................................................ [ 67%]
-.........F.............................................................. [ 90%]
-...............................                                          [100%]
-=================================== FAILURES ===================================
-_____________________________ test_body_size_limit _____________________________
-[gw5] linux -- Python 3.12.16 /home/dellwww/breakwater/.tools/bench-tree/.venv/bin/python
-
-two = Running(url='http://127.0.0.1:40151', grpc='127.0.0.1:40277', app=<breakwater.app.App object at 0x74bdc8adb5c0>)
-mock = Mock(url='http://127.0.0.1:42973', http=<aiohttp.client.ClientSession object at 0x74bdc8ad8c20>)
-monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x74bdc8a9a5d0>
-
-    async def test_body_size_limit(two, mock, monkeypatch):
-        monkeypatch.setattr("breakwater.transport.rest.MAX_BODY", 1000)
->       assert (await ask(two, mock, user="x" * 2000))[0] == 413
-E       assert 200 == 413
-
-tests/test_pressure.py:556: AssertionError
-=========================== short test summary info ============================
-FAILED tests/test_pressure.py::test_body_size_limit - assert 200 == 413
-1 failed, 318 passed in 47.11s
-make[1]: *** [Makefile:26: test] Error 1
+........................................................................ [ 44%]
+........................................................................ [ 66%]
+........................................................................ [ 88%]
+.....................................                                    [100%]
+325 passed in 55.35s
 make[1]: Leaving directory '/home/dellwww/breakwater/.tools/bench-tree'
-make: *** [Makefile:28: check] Error 2
-exit 2
+exit 0
