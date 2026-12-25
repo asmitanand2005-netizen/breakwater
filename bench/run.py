@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from bench import targets
+from bench import canary, targets
 
 ROOT = Path(__file__).resolve().parent.parent
 BENCH = ROOT / "bench"
@@ -157,6 +157,7 @@ def measure(target: targets.Target, load: Load, evidence: bool = True) -> dict[s
     """Start only this target, load it, stop it."""
     sh([*COMPOSE, "down", "-v", "--remove-orphans"])
     background = wait_idle()
+    machine = canary.wait_until_ready()
     sh(
         [*COMPOSE, "up", "-d", "--wait", "--wait-timeout", "180", "mock", *target.services],
         env={**os.environ, **target.env},
@@ -183,7 +184,10 @@ def measure(target: targets.Target, load: Load, evidence: bool = True) -> dict[s
         ]  # fmt: skip
         procs = [subprocess.Popen(c, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for c in (k6, ttft)]
         time.sleep(load.warmup + 2)
-        cpu = sample_cpu(max(1, load.duration - 4))
+        used = container_cpu_s(target)
+        seconds = max(1, load.duration - 4)
+        cpu = sample_cpu(seconds)
+        cpu_ms = (container_cpu_s(target) - used) * 1000 / (load.rate * seconds)
         errs = [p.communicate()[1].decode()[-1500:] for p in procs]
         for p, e in zip(procs, errs, strict=True):
             if p.returncode:
@@ -198,6 +202,8 @@ def measure(target: targets.Target, load: Load, evidence: bool = True) -> dict[s
     finally:
         sh([*COMPOSE, "down", "-v", "--remove-orphans"])
     after = sample_cpu(4)
+    machine |= {"after": canary.speed(), "on_mains_after": canary.on_mains()}
+    run |= {"machine_speed": machine, "gateway_cpu_ms_per_request": round(cpu_ms, 2)}
     run |= {"cpu_during": cpu, "background_cpu_before": background, "background_cpu_after": after}
     run["valid"], run["why_invalid"] = validity(run)
     # Load that started mid-run shows up afterwards, or on cores this target should leave alone.
@@ -213,6 +219,14 @@ def measure(target: targets.Target, load: Load, evidence: bool = True) -> dict[s
 def failed_run(error: Exception) -> dict[str, Any]:
     """A run that broke is a recorded invalid run, not a gap."""
     return {"valid": False, "why_invalid": [f"{type(error).__name__}: {error}"[:1500]]}
+
+
+def container_cpu_s(target: targets.Target) -> float:
+    """CPU seconds the gateway's container has used so far (all its processes)."""
+    if not target.services:
+        return 0.0
+    stat = sh([*COMPOSE, "exec", "-T", target.services[0], "cat", "/sys/fs/cgroup/cpu.stat"])
+    return int(stat.split("usage_usec ")[1].split()[0]) / 1e6
 
 
 def validity(run: dict[str, Any]) -> tuple[bool, list[str]]:
@@ -381,7 +395,11 @@ def main() -> None:
                 p99 = run.get("regular", {}).get("latency_ms", {}).get("p(99)", math.nan)
                 ttft = run.get("stream", {}).get("ttft_ms", {}).get("p(99)", math.nan)
                 verdict = "valid" if run["valid"] else f"INVALID {run['why_invalid']}"
-                log(f"  p99 {p99:.1f} ms, ttft p99 {ttft:.1f} ms, {verdict}")
+                m = run.get("machine_speed", {})
+                log(
+                    f"  p99 {p99:.1f} ms, ttft p99 {ttft:.1f} ms, {verdict}, machine {m.get('before')}"
+                    f" -> {m.get('after')}, {run.get('gateway_cpu_ms_per_request')} CPU ms per request"
+                )
     suite.save(complete=True)
     print(table(summarise(suite.runs, a.repeats)))
     print(f"\nsaved {suite.path.relative_to(ROOT)}")
