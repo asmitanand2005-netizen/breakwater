@@ -9,6 +9,7 @@ WINDOW = 20
 OPEN_AT_FAILURES = 10  # 50% of the window
 OPEN_SECONDS = 30.0
 PROBES = 3
+PROBE_WAIT = 5.0  # a probe that takes longer no longer holds up the next one
 
 
 class State(enum.Enum):
@@ -33,6 +34,11 @@ class Permit:
     def ok(self) -> None:
         self._end(True)
 
+    def started(self) -> None:
+        """A stream's first chunk is here. Enough for a probe: a long stream must not hold up the recovery."""
+        if self._breaker._state is State.HALF_OPEN:
+            self.ok()
+
     def fail(self) -> None:
         self._end(False)
 
@@ -48,6 +54,7 @@ class Breaker:
         self._window: deque[bool] = deque(maxlen=WINDOW)
         self._opened_at = 0.0
         self._probes_out = self._probes_ok = 0
+        self._probed_at = 0.0
         self._epoch = 0  # bumped on every state change so a late result from before is ignored
 
     @property
@@ -62,12 +69,16 @@ class Breaker:
 
     def available(self) -> bool:
         s = self.state
-        return s is State.CLOSED or (s is State.HALF_OPEN and self._probes_out + self._probes_ok < PROBES)
+        return s is State.CLOSED or (
+            s is State.HALF_OPEN
+            and (self._probes_out + self._probes_ok < PROBES or self._clock() - self._probed_at >= PROBE_WAIT)
+        )
 
     def acquire(self) -> Permit:
         assert self.available()
         if self._state is State.HALF_OPEN:
             self._probes_out += 1
+            self._probed_at = self._clock()
         return Permit(self, self._epoch)
 
     def _become(self, state: State) -> None:

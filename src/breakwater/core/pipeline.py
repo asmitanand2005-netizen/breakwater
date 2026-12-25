@@ -160,7 +160,11 @@ class Gateway:
 
         reply = await self._with_failover(req, call, once)
         assert call.deployment
-        self.finish(call, call.deployment, req, reply.usage, "ok", stream=False)
+        usage = reply.usage
+        if usage is None:
+            text = sum(len(c.message.content or "") for c in reply.choices)
+            usage = Usage(prompt_tokens=estimate_input_tokens(req), completion_tokens=text // 4 + 1)
+        self.finish(call, call.deployment, req, usage, "ok", stream=False, estimated=reply.usage is None)
         reply.model = req.model
         return reply
 
@@ -174,6 +178,7 @@ class Gateway:
                 first = await anext(chunks, None)
                 if first is None:
                     raise UpstreamError(Kind.RETRYABLE, f"{dep.provider.name} sent an empty stream")
+                permit.started()
                 dep.health.answered()
             except BaseException:
                 await chunks.aclose()
@@ -193,7 +198,17 @@ class Gateway:
             call.counted = True
             return await self._attempts(req, call, once)
         except asyncio.CancelledError:
-            self.finish(call, call.deployment, req, None, "client_closed", bool(req.stream))
+            # The provider had the prompt and may bill for it. What it had written by then is unknown.
+            seen = Usage(prompt_tokens=estimate_input_tokens(req)) if call.deployment else None
+            self.finish(
+                call,
+                call.deployment,
+                req,
+                seen,
+                "client_closed",
+                bool(req.stream),
+                estimated=seen is not None,
+            )
             raise
         except GatewayError as e:
             self.finish(call, call.deployment, req, None, e.code, bool(req.stream))
@@ -317,7 +332,7 @@ class Gateway:
             wait = e.retry_after if e.retry_after is not None else retry.BASE_DELAY * 2**attempt
             dep.health.rate_limited(time.monotonic(), wait)
             return wait
-        if e.slow_answer:
+        if e.only_this_tenant:
             permit.release()
             self._avoid_for(tenant, dep)
         else:

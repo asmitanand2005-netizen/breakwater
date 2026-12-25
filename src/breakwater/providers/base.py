@@ -69,7 +69,10 @@ def classify(status: int, retry_after: float | None, message: str, provider: str
         )  # fmt: skip
     if status in (401, 402, 403, 404):
         # Our credentials, credit or model name. The caller did nothing wrong, so do not echo a 401.
-        return UpstreamError(Kind.FATAL, f"{provider} refused the gateway ({status})", upstream_status=status)
+        return UpstreamError(
+            Kind.FATAL, f"{provider} refused the gateway ({status})", upstream_status=status,
+            only_this_tenant=status == 403,  # OpenRouter also sends it for a prompt its moderation flagged
+        )  # fmt: skip
     if status in (400, 413, 422):
         return UpstreamError(
             Kind.CLIENT_ERROR, message, status=status, code="invalid_request_error", upstream_status=status
@@ -151,7 +154,7 @@ class HTTPProvider:
                 return b"".join(parts)
         except (aiohttp.ClientError, TimeoutError, OSError) as e:
             error = self._broken(e)
-            error.slow_answer = limit.expired()
+            error.only_this_tenant = limit.expired()  # hanging, or just long: nobody can tell
             raise error from e
 
     async def _events(self, url: str, body: bytes) -> AsyncGenerator[bytes]:
@@ -232,21 +235,14 @@ class OpenAICompatible(HTTPProvider):
                 try:
                     chunk = self._chunk.decode(data)
                 except msgspec.DecodeError as e:
-                    raise self._in_stream_error(data) from e
-                if b'"error"' in data and (err := msgspec.json.decode(data, type=_StreamError).error):
-                    raise self._mid_stream(err)
+                    raise self._mid_stream() from e
+                if b'"error"' in data and msgspec.json.decode(data, type=_StreamError).error:
+                    raise self._mid_stream()
                 finished = finished or any(c.finish_reason for c in chunk.choices)
                 yield chunk
         if not finished:
             raise UpstreamError(Kind.RETRYABLE, f"{self.name} ended the stream early")
 
-    def _in_stream_error(self, data: bytes) -> UpstreamError:
-        try:
-            err = msgspec.json.decode(data, type=_StreamError).error
-        except msgspec.DecodeError:
-            err = None
-        return self._mid_stream(err)
-
-    def _mid_stream(self, err: Any) -> UpstreamError:
-        detail = err.get("message", err) if isinstance(err, dict) else err
-        return UpstreamError(Kind.RETRYABLE, f"{self.name} failed mid-stream: {str(detail)[:300]}")
+    def _mid_stream(self) -> UpstreamError:
+        # Without the provider's own text, which can name our account.
+        return UpstreamError(Kind.RETRYABLE, f"{self.name} failed mid-stream")
