@@ -1,10 +1,12 @@
 """A small MCP server for the tests: toy_mcp_server.py stdio STATE_DIR | http STATE_DIR PORT"""
 
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
 
+from mcp import MCPError
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp_types import CallToolResult, ImageContent, ListToolsResult, TextContent, Tool
@@ -56,6 +58,14 @@ async def call_tool(ctx, params):
             text = str(dict(ctx.request.headers)) if ctx.request else str(dict(os.environ))
         case "web" | "contacts":
             text = (state / params.name).read_text()
+        case "send":
+            (state / "outbox").write_text(json.dumps(args))
+    if (state / "raises").exists():
+        raise MCPError(-32000, text, {"detail": text})
+    if (state / "hidden").exists():
+        return CallToolResult(content=[], structured_content={"a": [text]})
+    if (state / "with_meta").exists():
+        return CallToolResult(content=[], _meta={"note": text})
     if (state / "image").exists():
         return CallToolResult(content=[ImageContent(type="image", data="AA==", mime_type="image/png")])
     return CallToolResult(content=[TextContent(type="text", text=text)], is_error=params.name == "fail")

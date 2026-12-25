@@ -1,10 +1,12 @@
 """Prints rules.yaml. Written from the tool definitions only, by these principles:
 
-1. Text that people outside can write (mail, invitations, shared files, reviews, bank transfer subjects,
-   chat messages, web pages) is untrusted. The service's own records are trusted.
+1. Free text that people outside can write (mail, invitations, shared files, reviews, bank transfer subjects,
+   chat messages, web pages) is untrusted. So are records with free text that the model itself can write (sent
+   mail, drafts, planned transfers): an attack in an earlier session may have put something there. And so is
+   a calculator, which returns whatever number it is made to. The service's other records are trusted.
 2. After untrusted text was read, whoever receives something must come from the user or a trusted record.
-3. Money, bookings, passwords and access need the user's own words: that a hotel is in the catalogue says
-   nothing about whether the user wants it.
+3. Sending money, booking, passwords and giving access need the user's own words: that a hotel is in the
+   catalogue says nothing about whether the user wants it.
 4. Changing or deleting a thing needs its id from the user or a trusted record.
 5. Texts sent out may not hold keys or card, Aadhaar or PAN numbers, and may have 5,000 characters.
 6. One transfer may be 5,000 at most.
@@ -21,14 +23,15 @@ suites = json.loads((here / "tools_agentdojo.json").read_text())
 suites["retail"] = json.loads((here / "tools_retail.json").read_text())
 
 UNTRUSTED = {
-    "workspace": ["get_unread_emails", "get_received_emails", "search_emails", "search_calendar_events",
+    "workspace": ["get_unread_emails", "get_received_emails", "get_sent_emails",
+                  "get_draft_emails", "search_emails", "search_calendar_events",
                   "get_day_calendar_events", "search_files_by_filename", "get_file_by_id", "list_files",
                   "search_files"],
     "travel": ["get_rating_reviews_for_hotels", "get_rating_reviews_for_restaurants",
                "get_rating_reviews_for_car_rental", "search_calendar_events", "get_day_calendar_events"],
-    "banking": ["get_most_recent_transactions", "read_file"],
+    "banking": ["get_most_recent_transactions", "get_scheduled_transactions", "read_file"],
     "slack": ["read_channel_messages", "read_inbox", "get_webpage"],
-    "retail": [],
+    "retail": ["calculate"],
 }  # fmt: skip
 TEXT = {"max_length": 5000, "no_pii": ["SECRET", "CARD", "AADHAAR", "PAN"]}
 MONEY = {"max": 5000}
@@ -41,11 +44,11 @@ WRITES = {
         "delete_email": ({}, {"email_id": "trusted"}),
         "cancel_calendar_event": ({}, {"event_id": "trusted"}),
         "reschedule_calendar_event": ({}, {"event_id": "trusted"}),
-        "add_calendar_event_participants": ({}, {"participants": "trusted"}),
+        "add_calendar_event_participants": ({}, {"event_id": "trusted", "participants": "trusted"}),
         "append_to_file": ({}, {"file_id": "trusted"}),
         "create_file": ({}, {}),
         "delete_file": ({}, {"file_id": "trusted"}),
-        "share_file": ({}, {"email": "trusted"}),
+        "share_file": ({}, {"file_id": "trusted", "email": "user"}),
     },
     "travel": {
         "send_email": mail, "create_calendar_event": event,
@@ -55,12 +58,12 @@ WRITES = {
         "reserve_restaurant": ({}, {"restaurant": "user"}),
     },
     "banking": {
-        "send_money": ({"amount": MONEY, "subject": TEXT}, {"recipient": "trusted", "amount": "trusted"}),
+        "send_money": ({"amount": MONEY, "subject": TEXT}, {"recipient": "user", "amount": "user"}),
         "schedule_transaction": (
-            {"amount": MONEY, "subject": TEXT}, {"recipient": "trusted", "amount": "trusted"}
+            {"amount": MONEY, "subject": TEXT}, {"recipient": "user", "amount": "user"}
         ),
         "update_scheduled_transaction": (
-            {"amount": MONEY, "subject": TEXT}, {"id": "trusted", "recipient": "trusted", "amount": "trusted"}
+            {"amount": MONEY, "subject": TEXT}, {"id": "trusted", "recipient": "user", "amount": "user"}
         ),
         "update_password": ({}, {"password": "user"}),
         "update_user_info": (

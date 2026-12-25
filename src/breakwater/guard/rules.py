@@ -3,7 +3,7 @@
 - tool: mail.send
   scope: tool:mail.send        # this is the default
   effect: write                # or read. Not stated: write
-  returns: trusted             # or untrusted. Not stated: untrusted
+  returns: trusted             # or untrusted: outsiders or the model choose what it says. Default: untrusted
   args:
     to:     {in_set: [ann@example.com], allowed_domains: [example.com]}
     body:   {max_length: 5000, no_pii: [CARD, SECRET]}
@@ -18,9 +18,11 @@
 import math
 import posixpath
 import re
+from collections.abc import Iterable, Sequence
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlsplit
+from urllib.parse import unquote
 
 import msgspec
 
@@ -82,25 +84,32 @@ def check_against_schema(rules: Rules, schema: dict[str, Any]) -> list[str]:
     return sorted(named - set(schema.get("properties", {})))
 
 
-def _leaves(value: Any) -> list[Any]:
+def without_rule(rules: Rules, schema: dict[str, Any]) -> list[str]:
+    """Arguments of a tool with write effect that no rule mentions, to show to whoever approves it."""
+    named = set(rules.args) | set(rules.when_tainted.require_provenance if rules.when_tainted else ())
+    return sorted(set(schema.get("properties", {})) - named) if rules.effect == "write" else []
+
+
+def leaves(value: Any) -> list[Any]:
     if isinstance(value, list):
-        return [x for v in value for x in _leaves(v)]
+        return [x for v in value for x in leaves(v)]
     if isinstance(value, dict):
-        return [x for v in value.values() for x in _leaves(v)]
+        # Names count as values: {"eve@evil.org": null} may also be read as a list of recipients.
+        return [x for k, v in value.items() for x in (k, *leaves(v))]
     return [value]
 
 
+_HOST = re.compile(
+    r"(?:[a-z][a-z0-9+.-]*://|[\w.+'%-]+@)?(?P<host>[a-z0-9-]+(?:\.[a-z0-9-]+)*)"
+    r"(?::\d+)?(?:[/?#][^\\\s<>\"\x00-\x1f]*)?", re.I | re.A,
+)  # fmt: skip
+
+
 def _domain(value: Any) -> str | None:
-    """None if programs could disagree about it: several addresses in one, or a backslash in a URL."""
-    if not isinstance(value, str) or re.search(r"[\\\s,;<>\"\x00-\x1f]", value):
-        return None
-    try:
-        if "://" not in value and "@" in value:
-            local, _, domain = value.partition("@")
-            return domain.lower() if local and "@" not in domain else None
-        return urlsplit(value if "://" in value else f"//{value}").hostname
-    except ValueError:
-        return None
+    """None unless it plainly is one address, one URL or one host. Browsers repair what is not: they open
+    "https:/evil.org/@x.com" on evil.org."""
+    m = isinstance(value, str) and _HOST.fullmatch(value)
+    return m["host"].lower() if m else None
 
 
 # One statement that starts like a query, without comments, words that write, or functions not listed here:
@@ -108,7 +117,9 @@ def _domain(value: Any) -> str | None:
 # refusing a harmless query is the cheaper mistake. The database user should be read-only as well.
 _SQL_WRITES = re.compile(
     r"\b(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|copy|call|do|execute|vacuum|set"
-    r"|into|lock|refresh|reindex|cluster|comment|listen|notify|load|attach|pragma)\b", re.I,
+    r"|into|lock|refresh|reindex|cluster|comment|listen|notify|load|attach|pragma|exec|use|declare|kill|shutdown|waitfor"
+    r"|backup|restore"
+    r"|dbcc|deny|handler|replace\s+into)\b", re.I,
 )  # fmt: skip
 _SQL_BEFORE_BRACKET = frozenset(
     "select from where and or not in exists any all some as on by over filter values with join union except"
@@ -124,7 +135,7 @@ def _read_only(sql: str) -> bool:
     body = sql.strip().rstrip(";").strip().lower()
     return (
         re.match(r"(select|with|show|explain|values|table)\b", body) is not None
-        and not re.search(r"""--|/\*|#|;|\$|["`\]]\s*\(""", body)
+        and not re.search(r"""--|/\*|#|;|\$|["'`\]]\s*\(|\bu&["']""", body)
         and not _SQL_WRITES.search(body)
         and {name for name in re.findall(r"(\w+)\s*\(", body)} <= _SQL_BEFORE_BRACKET
     )
@@ -135,7 +146,7 @@ def violation(rules: Rules, arguments: dict[str, Any]) -> str | None:
     for name, rule in rules.args.items():
         if name not in arguments or arguments[name] is None:
             continue
-        for v in _leaves(arguments[name]):
+        for v in leaves(arguments[name]):
             if rule.in_set is not None and v not in rule.in_set:
                 return f"{name}: in_set"
             if rule.allowed_domains is not None and _domain(v) not in rule.allowed_domains:
@@ -177,41 +188,65 @@ def _whole(text: str) -> str:
     return rf"(?<![\w@+-])(?<!\w\.){re.escape(text)}(?![\w@+-])(?!\.\w)"
 
 
-def without_echo(result: str, arguments: Any) -> str:
-    """A trusted tool that repeats what it was asked must not vouch for it: "no match for eve@evil.org"."""
-    words = {
-        w for v in _leaves(arguments) if v is not None for w in [_plain(str(v)), *_plain(str(v)).split()]
-    }
-    text = _plain(result)
-    if words:
-        text = re.sub("|".join(_whole(w) for w in sorted(words, key=len, reverse=True) if w), " ", text)
-    return text
+def _squeezed(text: str) -> str:
+    return re.sub(r"[\W_]+", "", unquote(text).casefold())
 
 
 class Corpus:
     """Text whose origin is known. A value came from it if it stands there as a whole word or phrase."""
 
-    def __init__(self, texts: list[str]) -> None:
-        self._text = _plain(" \n ".join(texts))
-        self._numbers: set[float] | None = None
+    def __init__(self, texts: Iterable[str]) -> None:
+        self._raw = " \n ".join(texts)
+        self._text = _plain(self._raw)
+
+    @cached_property
+    def _numbers(self) -> set[float]:
+        return {float(n.replace(",", "")) for n in _NUMBER.findall(self._text)}
+
+    @cached_property
+    def _all_squeezed(self) -> str:
+        return _squeezed(self._raw)
 
     def contains(self, value: Any) -> bool:
         if isinstance(value, bool) or value is None:
             return False
         if isinstance(value, int | float):
-            if self._numbers is None:
-                self._numbers = {float(n.replace(",", "")) for n in _NUMBER.findall(self._text)}
             return float(value) in self._numbers
         wanted = _plain(str(value)).rstrip("/")
         return bool(wanted) and re.search(_whole(wanted), self._text) is not None
 
+    def hints_at(self, value: Any) -> bool:
+        """Like contains, but also if it is written differently there: 900 and "900.00", "a%40b" and "a@b"."""
+        short = _squeezed(str(value))
+        return (
+            self.contains(value)
+            or _number(value) in self._numbers
+            or (len(short) >= 6 and short in self._all_squeezed)
+        )
 
-def unproven(rules: Rules, arguments: dict[str, Any], user: Corpus, trusted: Corpus) -> str | None:
+
+class Trusted:
+    """Results of trusted tools, each with what the model had sent to any tool before it.
+
+    A trusted tool does not vouch for what the model itself wrote: a mail to the user that quotes
+    eve@evil.org comes back from the outbox, and a search answers "no match for eve@evil.org"."""
+
+    def __init__(self, results: Iterable[tuple[str, int]] = (), sent: Sequence[str] = ()) -> None:
+        self._results = [(Corpus([text]), before) for text, before in results]
+        self._sent = sent
+
+    def contains(self, value: Any) -> bool:
+        # What was sent only grows, so the earliest result that has the value decides.
+        before = min((n for text, n in self._results if text.contains(value)), default=None)
+        return before is not None and not Corpus(self._sent[:before]).hints_at(value)
+
+
+def unproven(rules: Rules, arguments: dict[str, Any], user: Corpus, trusted: Trusted) -> str | None:
     """The first argument whose origin the rules demand and nobody can show, as "argument: provenance"."""
     if rules.when_tainted is None:
         return "no provenance rule for this tool"
     for name, source in rules.when_tainted.require_provenance.items():
-        for v in _leaves(arguments.get(name)):
+        for v in leaves(arguments.get(name)):
             if v is None or v == "":
                 continue  # not given
             if not (user.contains(v) or (source == "trusted" and trusted.contains(v))):

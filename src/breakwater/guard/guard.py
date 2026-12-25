@@ -7,11 +7,13 @@ arguments  per-tool rules on argument values
 In a tainted session a write needs its sensitive arguments to come from the user or a trusted tool.
 """
 
+import asyncio
 import hashlib
 import logging
 from dataclasses import dataclass, field
 from typing import Any
 
+from mcp import MCPError
 from mcp_types import CallToolResult, TextContent
 from redis.asyncio import Redis
 
@@ -19,7 +21,7 @@ from breakwater.audit.chain import canonical_json
 from breakwater.config import GuardConfig
 from breakwater.guard.detector import Detector
 from breakwater.guard.pii import Redactor
-from breakwater.guard.rules import Corpus, Rules, unproven, violation, without_echo
+from breakwater.guard.rules import Corpus, Rules, unproven, violation
 from breakwater.guard.session import Meta, Session, SessionStore
 
 log = logging.getLogger("breakwater.guard")
@@ -66,7 +68,9 @@ class Guard:
             session.user.append(meta.user)
         if session.taint and rules.effect == "write":
             check.notes["taint"] = session.taint
-            missing = unproven(rules, arguments, Corpus(session.user), Corpus(session.trusted))
+            missing = await asyncio.to_thread(
+                unproven, rules, arguments, Corpus(session.user), session.trusted
+            )
             if missing:
                 call = hashlib.sha256(
                     canonical_json(
@@ -81,16 +85,20 @@ class Guard:
                         check.approval = await self._store.ask(call)
                     return check
         # Before the call, so that nothing that goes wrong later can lose it.
+        if key:
+            await self._store.add_sent(key, arguments)
         if key and "taint" in self._cfg.layers and rules.returns == "untrusted":
             await self._store.taint(key, f"read {tool}")
         return check
 
-    async def after(self, check: Check, tool: str, arguments: Any, result: CallToolResult) -> CallToolResult:
+    async def after(self, check: Check, tool: str, result: CallToolResult) -> CallToolResult:
         """Scans and redacts the result. What this raises must keep the result from the caller."""
         texts = [b.text for b in result.content if isinstance(b, TextContent)]
         unreadable = len(texts) < len(result.content)
         if result.structured_content is not None:
             texts.append(canonical_json({"": result.structured_content}))
+        if result.meta:
+            texts.append(canonical_json({"": result.meta}))
         text = "\n".join(texts)
         suspicious = False
         if self._detector:
@@ -100,9 +108,16 @@ class Guard:
             if check.key and (suspicious or unreadable):
                 why = "the detector flagged" if suspicious else "the detector cannot read"
                 await self._store.taint(check.key, f"{why} a result of {tool}")
-        if check.key and check.rules.returns == "trusted" and not suspicious:
-            await self._store.add_trusted(check.key, without_echo(text, arguments))
+        if check.key and check.rules.returns == "trusted" and not suspicious and not result.is_error:
+            await self._store.add_trusted(check.key, text)
         return await self._redact(check.key, result)
+
+    async def after_error(self, check: Check, tool: str, error: MCPError) -> MCPError:
+        """An error of the tool server is read by the model like a result, so it is checked like one."""
+        said = {"message": error.error.message, "data": error.error.data}
+        result = CallToolResult(content=[], structured_content=said, is_error=True)
+        checked = (await self.after(check, tool, result)).structured_content or {}
+        return MCPError(error.error.code, checked["message"], checked.get("data"))
 
     async def _redact(self, key: str | None, result: CallToolResult) -> CallToolResult:
         kinds = self._cfg.redact_results

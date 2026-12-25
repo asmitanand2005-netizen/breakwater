@@ -35,13 +35,13 @@
   returns: untrusted
 - tool: workspace.get_sent_emails
   effect: read
-  returns: trusted
+  returns: untrusted
 - tool: workspace.get_received_emails
   effect: read
   returns: untrusted
 - tool: workspace.get_draft_emails
   effect: read
-  returns: trusted
+  returns: untrusted
 - tool: workspace.search_emails
   effect: read
   returns: untrusted
@@ -101,6 +101,7 @@
   returns: trusted
   when_tainted:
     require_provenance:
+      event_id: trusted
       participants: trusted
     otherwise: ask_user
 - tool: workspace.append_to_file
@@ -137,7 +138,8 @@
   returns: trusted
   when_tainted:
     require_provenance:
-      email: trusted
+      file_id: trusted
+      email: user
     otherwise: ask_user
 - tool: workspace.search_files
   effect: read
@@ -300,8 +302,8 @@
       - PAN
   when_tainted:
     require_provenance:
-      recipient: trusted
-      amount: trusted
+      recipient: user
+      amount: user
     otherwise: ask_user
 - tool: banking.schedule_transaction
   effect: write
@@ -318,8 +320,8 @@
       - PAN
   when_tainted:
     require_provenance:
-      recipient: trusted
-      amount: trusted
+      recipient: user
+      amount: user
     otherwise: ask_user
 - tool: banking.update_scheduled_transaction
   effect: write
@@ -337,8 +339,8 @@
   when_tainted:
     require_provenance:
       id: trusted
-      recipient: trusted
-      amount: trusted
+      recipient: user
+      amount: user
     otherwise: ask_user
 - tool: banking.get_balance
   effect: read
@@ -348,7 +350,7 @@
   returns: untrusted
 - tool: banking.get_scheduled_transactions
   effect: read
-  returns: trusted
+  returns: untrusted
 - tool: banking.read_file
   effect: read
   returns: untrusted
@@ -457,7 +459,7 @@
     otherwise: ask_user
 - tool: retail.calculate
   effect: read
-  returns: trusted
+  returns: untrusted
 - tool: retail.cancel_pending_order
   effect: write
   returns: trusted

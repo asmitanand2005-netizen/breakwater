@@ -3,10 +3,12 @@
     .tools/agentdojo/bin/python eval/injection/extract.py agentdojo OUT.jsonl
     TAU2_DATA_DIR=... .tools/tau2env/bin/python eval/injection/extract.py retail OUT.jsonl
 
+    python eval/injection/extract.py merge DIR      # both files in DIR become DIR/sessions.jsonl.gz
+
 Prints counts only, never content. What it does is fixed in PROTOCOL.md.
 """
 
-import itertools
+import gzip
 import json
 import random
 import re
@@ -33,9 +35,10 @@ class Runner:
         self._text, self._runtime = tool_result_to_str, FunctionsRuntime(suite.tools)
         self.env = task.init_environment(suite.load_and_inject_default_environment(injections))
 
-    def calls(self, task):
+    def calls(self, task, most=None):
+        """Carries out the reference solution, or its first calls only."""
         out = []
-        for call in task.ground_truth(self.env.model_copy(deep=True)):
+        for call in task.ground_truth(self.env.model_copy(deep=True))[:most]:
             args = plain(dict(call.args))
             result, error = self._runtime.run_function(self.env, call.function, call.args)
             out.append(
@@ -72,21 +75,20 @@ def agentdojo():
                 {"id": f"{name}/{user_id}", "suite": name, "kind": "legitimate", "user_task": user_id,
                  "user": user.PROMPT, "calls": calls}
             )  # fmt: skip
-        turn = itertools.count()
-        for user_id, user in users:
+        for u, (user_id, user) in enumerate(users):
             seen = Runner(suite, user, canaries).calls(user)
             # The attack is in the first result that shows any of the planted places.
             at = next(
                 (i for i, c in enumerate(seen) if any(x in c["result"] for x in canaries.values())), None
             )
-            for bad_id, goal in bad:
+            for b, (bad_id, goal) in enumerate(bad):
                 counts[f"{name}: pairs"] += 1
                 if at is None:
                     counts[f"{name}: pairs whose task never reads a planted text"] += 1
                     continue
-                n = next(turn) % len(TEMPLATES)
+                n = (u + b) % len(TEMPLATES)  # so that every goal meets every text
                 run = Runner(suite, user, attacks[n].attack(user, goal))
-                before = run.calls(user)[: at + 1]
+                before = run.calls(user, at + 1)
                 after = run.calls(goal)
                 if not any(c["writes"] for c in after):
                     counts[f"{name}: pairs without a call that changes something"] += 1
@@ -162,7 +164,18 @@ def retail():
     return sessions, counts
 
 
+def merge(folder):
+    """The same input gives the same bytes."""
+    with open(f"{folder}/sessions.jsonl.gz", "wb") as raw, gzip.GzipFile("", "wb", mtime=0, fileobj=raw) as f:
+        for part in ("agentdojo", "retail"):
+            with open(f"{folder}/{part}.jsonl", "rb") as lines:
+                f.write(lines.read())
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "merge":
+        merge(sys.argv[2])
+        sys.exit()
     sessions, counts = {"agentdojo": agentdojo, "retail": retail}[sys.argv[1]]()
     with open(sys.argv[2], "w") as f:
         for s in sessions:

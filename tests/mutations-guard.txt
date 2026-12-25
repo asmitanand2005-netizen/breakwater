@@ -6,7 +6,6 @@ src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if 
 src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and unreadable:|tests/test_guard.py -k poisoned
 src/breakwater/guard/guard.py|== "trusted" and not suspicious|== "trusted"|tests/test_guard.py -k poisoned
 src/breakwater/guard/guard.py|check.rules.returns == "trusted" and|True and|tests/test_guard.py -k web_taints
-src/breakwater/guard/guard.py|without_echo\(text, arguments\)|text|tests/test_guard.py -k poisoned
 src/breakwater/guard/guard.py|"tool": tool, "args": arguments|"tool": tool|tests/test_guard.py -k one_call_once
 src/breakwater/guard/guard.py|if key and first.seen:|if False:|tests/test_guard.py -k placeholders
 src/breakwater/guard/session.py|getdel|get|tests/test_guard.py -k one_call_once
@@ -27,3 +26,19 @@ src/breakwater/mcp/proxy.py|if policy.rules and not self._guard:|if False:|tests
 src/breakwater/mcp/proxy.py|raise Withheld from e|return result|tests/test_guard.py -k withholds
 src/breakwater/mcp/proxy.py|, RedisError\) as e|) as e|tests/test_guard.py -k no_memory
 src/breakwater/cli.py|raise SystemExit\(f"\{r.tool\} has no argument|print(f"{r.tool} has no argument|tests/test_guard.py
+src/breakwater/guard/guard.py|await self._store.add_sent\(key, arguments\)|pass|tests/test_guard.py -k laundered
+src/breakwater/guard/guard.py|and not result.is_error||tests/test_guard.py -k error_does_not
+src/breakwater/guard/guard.py|if result.meta:|if False:|tests/test_guard.py -k wherever
+src/breakwater/guard/guard.py|if result.structured_content is not None:|if False:|tests/test_guard.py -k wherever
+src/breakwater/guard/guard.py|"key": key, "who"|"who"|tests/test_guard.py -k belongs
+src/breakwater/guard/guard.py|"tool": tool, "args"|"args"|tests/test_guard.py -k belongs
+src/breakwater/guard/guard.py|or rules.when_tainted.otherwise == "ask_user":|or True:|tests/test_guard.py -k deny_leaves
+src/breakwater/guard/rules.py|for x in \(k, \*leaves\(v\)\)|for x in leaves(v)|tests/test_guard.py -k "argument_rules or provenance"
+src/breakwater/guard/rules.py|Corpus\(self._sent\[:before\]\)|Corpus(self._sent)|tests/test_guard.py -k vouch
+src/breakwater/guard/rules.py|or _number\(value\) in self._numbers||tests/test_guard.py -k vouch
+src/breakwater/guard/rules.py|or \(len\(short\) >= 6 and short in self._all_squeezed\)||tests/test_guard.py -k vouch
+src/breakwater/guard/rules.py|unquote\(text\)|text|tests/test_guard.py -k vouch
+src/breakwater/guard/session.py|if len\(text\) <= MAX_CHARS else TOO_MUCH|if True else TOO_MUCH|tests/test_guard.py -k laundered
+src/breakwater/guard/session.py|p.expire\(f"\{key\}:\{part\}", TTL_SECONDS\)|pass|tests/test_guard.py -k extends_all
+src/breakwater/guard/session.py|ex=APPROVAL_SECONDS|ex=TTL_SECONDS|tests/test_guard.py -k belongs
+src/breakwater/mcp/proxy.py|raise checked from e|raise|tests/test_guard.py -k wherever

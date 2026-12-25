@@ -121,6 +121,7 @@ and `verify` warns if rows have waited more than ten minutes for one, going by t
 can rewrite unprotected rows can also change. **The newest rows, up to five
 minutes of them, are not protected yet.** Verify from your own clone: whoever holds the signing key and can force-push
 the repository could replace both. `verify` reads all heads ever committed, so removing lines later hides nothing.
+Both also keep them in memory: a year of five chains that change every five minutes took 1.3 GB. Then start a new repository.
 
 ## Injection defence
 
@@ -130,7 +131,7 @@ what that can do. Switch it on with `[mcp.guard]`, run `scripts/detector_model.s
 ```yaml
 - tool: mail.send
   effect: write                     # or read
-  returns: trusted                  # untrusted for tools that return what outsiders wrote
+  returns: trusted                  # untrusted if outsiders, or the model earlier on, could write what it returns
   args:
     body: {max_length: 5000, no_pii: [CARD, SECRET]}
   when_tainted:
@@ -144,11 +145,12 @@ untrusted text.
 
 1. **Detector.** A small classifier on the CPU reads every tool result. A suspicious one taints the session.
 2. **Taint.** So does reading anything from an `untrusted` tool. In a tainted session a write is only made if its sensitive
-   arguments stand in the user's own message or in a trusted tool's result. Otherwise the caller gets an error with
+   arguments stand in the user's own message or in a trusted tool's result. What the model itself sent to any tool before
+   does not count when it comes back in such a result. Otherwise the caller gets an error with
    `decision: ask_user` and an `approval`, which allows exactly this call once.
 3. **Argument rules.** Fixed limits on values, tainted or not.
 
-Results are redacted (keys, cards, Aadhaar, PAN by default) with placeholders that stay the same all session, like `<CARD_1>`.
+Results and errors are redacted (keys, cards, Aadhaar, PAN by default) with placeholders that stay the same all session, like `<CARD_1>`.
 
 MCP has no sessions, so your application must send three things in `_meta`: `breakwater/session`,
 `breakwater/userMessage` with what the user typed, and `breakwater/approval` after the user agreed.
@@ -156,6 +158,8 @@ MCP has no sessions, so your application must send three things in `_meta`: `bre
 
 What it does not do:
 
+- It remembers what the model wrote within one session only. If a tool returns free text that the model could have written
+  yesterday, such as sent mail, mark it `untrusted`.
 - It does not judge what a text says. A mail to a permitted recipient may still hold false or private things.
 - It does not stop data from leaving through a tool marked `read`, for example in the address of a page to fetch.
 - A value counts as the user's if it stands in their message at all, even as "do not write to eve@x.com".

@@ -9,6 +9,7 @@ import base64
 import logging
 import os
 import secrets
+import signal
 import subprocess
 import tempfile
 from collections.abc import Iterable
@@ -24,6 +25,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from breakwater.audit.chain import canonical_json
+from breakwater.db import bounded
 
 log = logging.getLogger("breakwater.audit")
 
@@ -124,16 +126,20 @@ def read_anchors(
 def _git(clone: str | Path, *args: str, stdin: str = "", index: str | None = None) -> str:
     who = {f"GIT_{role}_{k}": v for role in ("AUTHOR", "COMMITTER") for k, v in WHO.items()}
     env = os.environ | who | ({"GIT_INDEX_FILE": index} if index else {})
+    p = subprocess.Popen(
+        ["git", "-C", str(clone), "-c", "log.showRoot=true", *args],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, start_new_session=True,
+    )  # fmt: skip
     try:
-        p = subprocess.run(
-            ["git", "-C", str(clone), *args],
-            input=stdin.encode(), capture_output=True, env=env, timeout=GIT_SECONDS,
-        )  # fmt: skip
+        out, err = p.communicate(stdin.encode(), timeout=GIT_SECONDS)
     except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)  # with the helpers that git started
+        p.communicate()
         raise ValueError(f"git {args[0]} in {clone} took over {GIT_SECONDS} s") from None
     if p.returncode:
-        raise ValueError(f"git {args[0]} in {clone} failed: {p.stderr.decode(errors='replace').strip()}")
-    return p.stdout.decode(errors="replace")
+        raise ValueError(f"git {args[0]} in {clone} failed: {err.decode(errors='replace').strip()}")
+    return out.decode(errors="replace")
 
 
 def _ref(clone: Path, name: str) -> str | None:
@@ -193,7 +199,9 @@ async def publish(
     for old in public + missing:
         if old.chain not in last or old.sequence >= last[old.chain].sequence:
             last[old.chain] = old
-    heads = await pool.fetch("SELECT chain_id, sequence, head_hash FROM audit_head ORDER BY chain_id")
+    heads = await bounded(
+        pool.fetch("SELECT chain_id, sequence, head_hash FROM audit_head ORDER BY chain_id")
+    )
     anchors = []
     for h in heads:
         before, head = last.get(h["chain_id"]), h["head_hash"].hex()
@@ -208,11 +216,12 @@ async def publish(
     await asyncio.to_thread(_git, clone, "update-ref", OURS, commit)
     await asyncio.to_thread(_git, clone, "push", "--quiet", "origin", f"{commit}:refs/heads/{branch}")
     where = (await asyncio.to_thread(_git, clone, "remote", "get-url", "origin")).strip()
-    await pool.executemany(
+    recorded = pool.executemany(
         "INSERT INTO audit_anchor (chain_id, sequence, head_hash, signature, published_at)"
         " VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",  # only for convenience, see above
         [(a.chain, a.sequence, bytes.fromhex(a.head), a.signature, f"{where}@{commit}") for a in anchors],
     )
+    await bounded(recorded)
     return anchors
 
 

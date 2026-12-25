@@ -46,4 +46,4 @@ baseline-litellm: ## full protocol for the chosen variant against the mock alone
 INJECTION := eval/injection
 eval-injection: services detector  ## replay the frozen sessions through the gateway and print the tables
 	$(UV) run python -m eval.injection.replay $(INJECTION)/held_out/sessions.jsonl.gz results/injection
-	$(UV) run python -m eval.injection.report results/injection $(INJECTION)/held_out/extraction.json
+	$(UV) run python -m eval.injection.report results/injection $(addprefix $(INJECTION)/held_out/,sessions.jsonl.gz agentdojo.json retail.json)

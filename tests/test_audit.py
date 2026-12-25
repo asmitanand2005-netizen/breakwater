@@ -322,6 +322,36 @@ async def test_publishing_survives_tags_and_stalled_connections(pool, keys, clon
     run_git("-C", ours, "remote", "set-url", "origin", "ssh://nowhere.invalid/x")
     with pytest.raises(ValueError, match=r"took over 0\.5 s"):
         await anchor.publish(pool, private, ours)
+    # Its helpers are stopped too. They would otherwise pile up, round after round.
+    left = await asyncio.create_subprocess_exec("pgrep", "-f", "sleep 30; .*nowhere.invalid")
+    assert await left.wait() == 1  # none
+
+
+async def test_publishing_does_not_wait_for_a_stuck_database(pool, keys, clones, monkeypatch):
+    await chain.append(pool, "a", {})
+    monkeypatch.setattr("breakwater.db.TIMEOUT_SECONDS", 0.5)
+    async with pool.acquire() as c, c.transaction():
+        await c.execute("LOCK TABLE audit_anchor")
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(anchor.publish(pool, keys[0], clones[0]), 30)
+    assert await anchor.publish(pool, keys[0], clones[0]) == []  # it went out before
+
+
+async def test_publish_forever_goes_on_and_remembers(monkeypatch):
+    rounds = []
+
+    async def publish(pool, key, clone, checked):
+        rounds.append(checked)
+        if len(rounds) == 1:
+            raise OSError("the network is down")
+        if len(rounds) == 3:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(anchor, "publish", publish)
+    monkeypatch.setattr(anchor, "EVERY_SECONDS", 0)
+    with pytest.raises(asyncio.CancelledError):
+        await anchor.publish_forever(None, None, "x")
+    assert rounds[0] is rounds[1] is rounds[2]
 
 
 async def test_a_chain_that_got_shorter_is_not_published(pool, keys, clones, caplog):

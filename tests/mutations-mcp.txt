@@ -61,3 +61,6 @@ src/breakwater/audit/anchor.py|if a not in there\]|if a not in set(public)]|test
 src/breakwater/audit/anchor.py|if before and before.sequence > h\["sequence"\]:|if False:|tests/test_audit.py -k got_shorter
 src/breakwater/audit/verify.py|if time.tzinfo is None:|if False:|tests/test_audit.py -k may_hold
 src/breakwater/mcp/upstream.py|            until = time.monotonic\(\) \+ self._cfg.timeout\n            await|            await|tests/test_mcp.py -k right_after
+src/breakwater/audit/anchor.py|os.killpg\(p.pid, signal.SIGKILL\)|p.kill()|tests/test_audit.py -k tags
+src/breakwater/audit/anchor.py|await bounded\(recorded\)|await recorded|tests/test_audit.py -k stuck_database
+src/breakwater/audit/anchor.py|await publish\(pool, key, clone, checked\)|await publish(pool, key, clone, set())|tests/test_audit.py -k goes_on

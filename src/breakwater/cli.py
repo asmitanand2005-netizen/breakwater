@@ -95,6 +95,8 @@ async def mcp_command(cfg: Config, dsn: str, a: argparse.Namespace) -> None:
             version = await approve(conn, a.tenant, policy)
             has = "with" if r else "no"
             print(f"approved {full} for {a.tenant}, version {version}, scope {policy.scope}, {has} rules")
+            if r and (free := rules.without_rule(r, tools[n].input_schema)):
+                print(f"    no rule looks at: {', '.join(free)}")
     finally:
         await conn.close()
 
@@ -131,7 +133,9 @@ async def audit_command(dsn: str, a: argparse.Namespace) -> int:
         print("warning: no published heads given, so a full rewrite of a chain would go unnoticed")
     for r in reports:
         state = "ok" if r.ok else "FAILED"
-        print(f"{state}  {r.chain}: {r.rows} rows read, {r.anchored} covered by a published head")
+        print(
+            f"{state}  {ascii(r.chain)[1:-1]}: {r.rows} rows read, {r.anchored} covered by a published head"
+        )
         if r.problem:
             print(f"    first broken row {r.first_bad}: {r.problem}")
         if r.waiting_minutes > 10:

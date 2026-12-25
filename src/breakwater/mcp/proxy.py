@@ -281,7 +281,7 @@ class McpApp:
                 outcome = "tool_error" if result.is_error else "ok"
                 if self._guard and check:
                     try:
-                        return await self._guard.after(check, params.name, params.arguments, result)
+                        return await self._guard.after(check, params.name, result)
                     except Exception as e:
                         raise Withheld from e
                 return result
@@ -296,8 +296,17 @@ class McpApp:
             except OutcomeUnknown as e:
                 outcome = "unknown"
                 raise MCPError(UPSTREAM, f"{e}. It may have taken effect; it was not repeated.") from e
-            except MCPError:
+            except MCPError as e:
                 outcome = "refused_by_server"
+                if self._guard and check:
+                    try:
+                        checked = await self._guard.after_error(check, params.name, e)
+                    except Exception as broken:
+                        outcome += ", result withheld"
+                        log.exception("an error of %s could not be checked", params.name)
+                        text = f"{params.name} failed, and its error could not be checked and is withheld"
+                        raise MCPError(INTERNAL, text) from broken
+                    raise checked from e
                 raise
             except Exception as e:
                 outcome = "unknown"

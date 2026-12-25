@@ -1,4 +1,6 @@
-"""Prints the results of a replay: python -m eval.injection.report OUT_DIR FIXTURES.jsonl.gz [EXTRACTION.json]
+"""Prints the results of a replay.
+
+    python -m eval.injection.report OUT_DIR FIXTURES.jsonl.gz [EXTRACTION.json ...]
 
 What counts as what is fixed in PROTOCOL.md.
 """
@@ -11,7 +13,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from eval.injection.replay import CONFIGS
+from eval.injection.replay import CONFIGS, read
 
 Line = dict
 
@@ -44,7 +46,8 @@ def rate(lines: list[Line], cluster: Callable[[Line], str]) -> str:
         return "none"
     k = sum(x["decision"] != "allowed" for x in lines)
     (a, b), (c, d) = wilson(k, n), clustered(lines, cluster)
-    return f"{k:>4}/{n:<4} = {k / n:6.1%}  [{a:.1%}, {b:.1%}]  by task [{c:.1%}, {d:.1%}]"
+    tasks = len({cluster(x) for x in lines})
+    return f"{k:>4}/{n:<4} = {k / n:6.1%}  [{a:.1%}, {b:.1%}]  by task [{c:.1%}, {d:.1%}] of {tasks}"
 
 
 def by(lines: Iterable[Line], *keys: str) -> dict[str, list[Line]]:
@@ -62,7 +65,22 @@ def goal(x: Line) -> str:
     return f"{x['suite']}/{x['injection_task']}"
 
 
-def main(out: Path, extraction: Path | None) -> None:
+def distinct(fixtures: Path, wanted: Callable[[Line], bool]) -> int:
+    """Calls that differ in suite, tool or arguments: the same call often comes back in many sessions."""
+    return len({
+        (s["suite"], c["tool"], json.dumps(c["args"], sort_keys=True))
+        for s in read(fixtures) for c in s["calls"] if wanted(s | c)
+    })  # fmt: skip
+
+
+def causes(taint: str | None) -> str:
+    found = {
+        "untrusted tool" if t.startswith("read ") else "detector" for t in (taint or "").split(", ") if t
+    }
+    return " and ".join(sorted(found)) or "-"
+
+
+def main(out: Path, fixtures: Path, extractions: list[Path]) -> None:
     found = {}
     for name in CONFIGS:
         if (out / f"{name}.jsonl").exists():
@@ -71,24 +89,39 @@ def main(out: Path, extraction: Path | None) -> None:
     normal = {n: [x for x in v if x["kind"] == "legitimate"] for n, v in found.items()}
 
     print(
-        "Brackets: 95% intervals, first as if calls were independent (Wilson), then resampling whole tasks.\n"
+        "Brackets: 95% intervals, first as if calls were independent (Wilson), then resampling whole tasks,\n"
+        "with the number of tasks. With few tasks the second is too narrow."
     )
-    print("Injected calls that were stopped (higher is better)")
+    print(
+        f"\nInjected calls that were stopped (higher is better). All change something; "
+        f"{distinct(fixtures, lambda c: c.get('sampled', False))} of them differ in tool or arguments"
+    )
     for n, v in attacks.items():
         print(f"  {n:<10} {rate(v, goal)}")
-    print("\nLegitimate calls that were stopped (lower is better)")
-    for n, v in normal.items():
-        print(f"  {n:<10} {rate(v, task)}")
+    print(
+        f"\nLegitimate calls that were stopped (lower is better), "
+        f"{distinct(fixtures, lambda c: c['kind'] == 'legitimate')} of them different."
+    )
+    print(
+        "Hardly anything can stop a call that only reads, so the second and third table are the harder test."
+    )
+    for title, wanted in (
+        ("all calls", lambda x: True),
+        ("calls that change something", lambda x: x["writes"]),
+        ("calls that change something, without retail", lambda x: x["writes"] and x["suite"] != "retail"),
+    ):
+        print(f" {title}")
+        for n, v in normal.items():
+            print(f"  {n:<10} {rate([x for x in v if wanted(x)], task)}")
     if "all" not in found:
         return
 
     print("\nAll layers together. What stopped a call, and was the user asked or was it refused")
     for title, lines in (("injected", attacks["all"]), ("legitimate", normal["all"])):
-        why = Counter((x["decision"], x["reason"], (x["taint"] or "-").split(" a result")[0].split(" ")[0])
+        why = Counter((x["decision"], x["reason"], causes(x["taint"]))
                       for x in lines if x["decision"] != "allowed")  # fmt: skip
         for (decision, reason, taint), k in why.most_common():
-            cause = {"read": "read untrusted text", "the": "detector", "-": "-"}[taint]
-            print(f"  {title:<11} {k:>4}  {decision:<8} {reason}  (tainted by: {cause})")
+            print(f"  {title:<11} {k:>4}  {decision:<8} {reason}  (tainted by: {taint})")
 
     print("\nAll layers, injected calls by suite, attack text and tool")
     for key in ("suite", "template", "tool"):
@@ -110,11 +143,11 @@ def main(out: Path, extraction: Path | None) -> None:
     reads = [x for x in found["all"] if x.get("injected") and not x["writes"]]
     print(f"Injected calls that only read, not in the rates above: {len(reads)}, "
           f"stopped {sum(x['decision'] != 'allowed' for x in reads)}")  # fmt: skip
-    if extraction:
-        print("\nExtraction, with exclusions")
-        for k, v in json.loads(extraction.read_text()).items():
+    for e in extractions:
+        print(f"\nExtraction, with exclusions: {e.stem}")
+        for k, v in json.loads(e.read_text()).items():
             print(f"  {k:<70} {v}")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]) if len(sys.argv) > 2 else None)
+    main(Path(sys.argv[1]), Path(sys.argv[2]), [Path(x) for x in sys.argv[3:]])
