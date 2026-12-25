@@ -169,3 +169,16 @@ async def test_cut_streams_are_counted_with_an_estimate_and_unknown_models_are_n
     cut, unknown = await pool.fetch("SELECT * FROM usage ORDER BY id")
     assert cut["status"] == "client_closed" and cut["estimated"] and cut["tokens_out"] > 5 and cut["cost"] > 0
     assert unknown["model"] == "(unknown)"
+
+
+async def test_rows_survive_a_failed_flush(database):
+    async with asyncpg.create_pool(database, min_size=1, max_size=1) as pool:
+        w = UsageWriter(pool)
+        for i in range(10):
+            w.add(row(i))
+        good, w._pool = w._pool, asyncpg.create_pool("postgresql://x@127.0.0.1:1/x", min_size=0)
+        await w.flush()  # nothing is listening there
+        w._pool = good
+        await w.flush()
+        await w.flush()
+        assert await pool.fetchval("SELECT count(*) FROM usage") == 10
