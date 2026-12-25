@@ -5,6 +5,7 @@ who may do what, in this order: token, rate limit, policy, scope, unchanged tool
 """
 
 import asyncio
+import hashlib
 import logging
 import os
 import time
@@ -22,6 +23,7 @@ from mcp_types import CallToolRequestParams, CallToolResult, ListToolsResult, To
 from opentelemetry import trace
 
 from breakwater.audit import chain
+from breakwater.audit.chain import canonical_json
 from breakwater.authz.oauth import Caller, InvalidToken, KeysUnavailable, TokenVerifier
 from breakwater.authz.policy import PolicyStore
 from breakwater.config import McpConfig
@@ -37,6 +39,8 @@ log = logging.getLogger("breakwater.mcp")
 tracer = trace.get_tracer("breakwater")
 
 CALLER = "breakwater.caller"
+MAX_LOGGED = 32_768  # characters of arguments
+MAX_DEPTH = 100
 INVALID_REQUEST, INTERNAL, REFUSED, LIMITED, UPSTREAM = -32600, -32603, -32001, -32002, -32003
 
 
@@ -171,6 +175,8 @@ class McpApp:
 
     async def _decide(self, caller: Caller, name: str) -> Refusal | None:
         server, tool = split_name(name)
+        if "\0" in name:  # PostgreSQL cannot even look for it
+            return Refusal("no_policy", "no such tool")
         policy = await bounded(self._policies.one(caller.tenant, server, tool))
         if policy is None or server not in self.upstreams:
             return Refusal("no_policy", f"{name} is not allowed")
@@ -188,10 +194,9 @@ class McpApp:
 
     async def _log_refusal(self, caller: Caller, name: str, arguments: Any, refusal: Refusal) -> None:
         log.warning("refused %s for tenant %s: %s", name[:200], caller.tenant, refusal.reason)
-        redact = Redactor()
         await self._append(caller.tenant, {
-            "type": "refusal", "subject": caller.subject, "tool": redact.text(name[:200]),
-            "arguments": redact.value(arguments), "reason": refusal.reason,
+            "type": "refusal", "subject": caller.subject, "tool": Redactor().text(name[:200]),
+            "arguments": _loggable(arguments), "reason": refusal.reason,
         })  # fmt: skip
 
     # --- MCP methods, called by the SDK once the message is known to be well formed ---
@@ -234,7 +239,7 @@ class McpApp:
                 call_id = uuid.uuid4().hex
                 await self._append(caller.tenant, {
                     "type": "intent", "call_id": call_id, "subject": caller.subject, "tool": params.name,
-                    "arguments": Redactor().value(params.arguments),
+                    "arguments": _loggable(params.arguments),
                 })  # fmt: skip
             except Unavailable as e:
                 raise MCPError(UPSTREAM, str(e)) from e
@@ -243,7 +248,7 @@ class McpApp:
                 raise MCPError(INTERNAL, "cannot log this call, so it was not made") from e
             outcome, began = "cancelled", time.monotonic()
             try:
-                result = await self.upstreams[server].call(tool, params.arguments)
+                result = await self.upstreams[server].call(caller.tenant, tool, params.arguments)
                 outcome = "tool_error" if result.is_error else "ok"
                 return result
             except Unavailable as e:
@@ -279,14 +284,39 @@ class McpApp:
             log.exception("could not log the result of call %s", event["call_id"])
 
 
+def _loggable(arguments: Any) -> Any:
+    """Redacted, and only a fingerprint of very long ones: they would fill the disk and take long to redact."""
+    text = canonical_json({"": arguments})
+    if len(text) <= MAX_LOGGED:
+        return Redactor().value(arguments)
+    return {"too_long_to_keep": len(text), "sha256": hashlib.sha256(text.encode()).hexdigest()}
+
+
+def _depth(value: Any) -> int:
+    """Levels of nesting, counted without recursion."""
+    depth, level = 0, [value]
+    while level:
+        level = [
+            x for v in level if isinstance(v, dict | list) for x in (v.values() if isinstance(v, dict) else v)
+        ]
+        depth += 1
+    return depth
+
+
 def _called_tool(body: bytes) -> tuple[Any, str, Any] | None:
+    """Also refuses what this module and the SDK could read differently, or not log: NaN, 1e999, deep nesting."""
     try:
         message = msgspec.json.decode(body)
+        if _depth(message) > MAX_DEPTH:
+            raise RecursionError
+        canonical_json({"": message})
         if message["method"] == "tools/call" and isinstance(message["params"]["name"], str):
             return message.get("id"), message["params"]["name"], message["params"].get("arguments")
     except RecursionError as e:
         raise GatewayError(400, "invalid_request_error", "The body is nested too deeply") from e
-    except (msgspec.DecodeError, UnicodeDecodeError, KeyError, TypeError):
+    except (msgspec.DecodeError, ValueError) as e:
+        raise GatewayError(400, "invalid_request_error", "The body is not valid JSON") from e
+    except (KeyError, TypeError):
         pass  # the SDK answers malformed messages
     return None
 

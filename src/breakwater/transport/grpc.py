@@ -1,9 +1,10 @@
 """gRPC in front of the same core. Errors carry the REST error code in trailing metadata."""
 
+import asyncio
 import contextlib
 import logging
 import secrets
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import grpc
@@ -13,7 +14,7 @@ from opentelemetry.trace import SpanKind
 from breakwater.core.errors import GatewayError
 from breakwater.core.pipeline import Call, Gateway
 from breakwater.transport import convert
-from breakwater.transport.rest import INTERNAL, MAX_BODY
+from breakwater.transport.rest import INTERNAL, MAX_BODY, WRITE_SECONDS
 from breakwater.v1 import gateway_pb2 as pb
 from breakwater.v1 import gateway_pb2_grpc as rpc
 
@@ -22,7 +23,7 @@ log = logging.getLogger("breakwater")
 S = grpc.StatusCode
 STATUS = {
     400: S.INVALID_ARGUMENT, 401: S.UNAUTHENTICATED, 403: S.PERMISSION_DENIED, 404: S.NOT_FOUND,
-    413: S.RESOURCE_EXHAUSTED, 422: S.INVALID_ARGUMENT, 429: S.RESOURCE_EXHAUSTED,
+    408: S.CANCELLED,     413: S.RESOURCE_EXHAUSTED, 422: S.INVALID_ARGUMENT, 429: S.RESOURCE_EXHAUSTED,
     502: S.UNAVAILABLE, 503: S.UNAVAILABLE, 504: S.DEADLINE_EXCEEDED,
 }  # fmt: skip
 
@@ -65,14 +66,16 @@ class Service(rpc.GatewayServiceServicer):
             return pb.CreateChatCompletionResponse(completion=convert.completion(reply))
         raise AssertionError("abort always raises")
 
-    async def StreamChatCompletion(
-        self, request: pb.StreamChatCompletionRequest, context: Any
-    ) -> AsyncGenerator[pb.StreamChatCompletionResponse]:
+    async def StreamChatCompletion(self, request: pb.StreamChatCompletionRequest, context: Any) -> None:
         async with self._call("StreamChatCompletion", context) as call:
             stream = await self._gw.stream(convert.request(request.request, stream=True), call)
             try:
                 async for chunk in stream:
-                    yield pb.StreamChatCompletionResponse(chunk=convert.chunk(chunk))
+                    try:
+                        async with asyncio.timeout(WRITE_SECONDS):
+                            await context.write(pb.StreamChatCompletionResponse(chunk=convert.chunk(chunk)))
+                    except TimeoutError:
+                        raise GatewayError(408, "client_too_slow", "The client stopped reading") from None
             finally:
                 await stream.close()
 

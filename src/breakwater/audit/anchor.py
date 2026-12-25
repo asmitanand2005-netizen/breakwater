@@ -100,18 +100,30 @@ async def git(clone: Path, *args: str) -> str:
 
 
 async def publish(pool: asyncpg.Pool, key: Ed25519PrivateKey, clone: str | Path) -> list[Anchor]:
-    """Sign every chain that moved since its last anchor, commit, push, record it. Returns the new ones."""
+    """Sign every chain that moved since its last anchor, commit, push, record it. Returns the new ones.
+
+    What was published before is read from the repository, never from the database: whoever controls the
+    database could otherwise claim that everything is published already.
+    """
     clone = Path(clone)
-    heads = await pool.fetch(
-        "SELECT h.chain_id, h.sequence, h.head_hash FROM audit_head h WHERE h.sequence >"
-        " coalesce((SELECT max(sequence) FROM audit_anchor a WHERE a.chain_id = h.chain_id), 0)"
-        " ORDER BY h.chain_id"
-    )
-    if not heads:
-        return []
-    anchors = [sign(key, h["chain_id"], h["sequence"], h["head_hash"].hex()) for h in heads]
     if (await git(clone, "ls-remote", "origin")).strip():  # nothing to pull before the first anchor
         await git(clone, "pull", "--ff-only", "--quiet")
+    last: dict[str, Anchor] = {}
+    for old in read_anchors(clone):
+        if old.check(key.public_key()) and (
+            old.chain not in last or old.sequence >= last[old.chain].sequence
+        ):
+            last[old.chain] = old
+    heads = await pool.fetch("SELECT chain_id, sequence, head_hash FROM audit_head ORDER BY chain_id")
+    anchors = []
+    for h in heads:
+        before, head = last.get(h["chain_id"]), h["head_hash"].hex()
+        if before and before.sequence > h["sequence"]:
+            log.error("chain %s got shorter than its published head: run audit verify", h["chain_id"])
+        elif before is None or (before.sequence, before.head) != (h["sequence"], head):
+            anchors.append(sign(key, h["chain_id"], h["sequence"], head))
+    if not anchors:
+        return []
     with (clone / FILE).open("a") as f:
         f.writelines(canonical_json(vars(a)) + "\n" for a in anchors)
     await git(clone, "add", FILE)

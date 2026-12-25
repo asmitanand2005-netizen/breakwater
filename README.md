@@ -56,10 +56,17 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
 - That holds under steady load. In a sudden burst many requests reach the failing provider before its breaker can
   open, and the retry limit then refuses to double the load. Measured with one of two providers answering 500 after
   200 ms and 4 workers: 99.2% success at 200 requests a second, 98.5% at 400, and 25% for 400 requests at the same instant.
-- A provider that hangs costs each caller up to `first_byte_timeout` (30 s by default). If your callers give up sooner,
-  set it below their timeout. When a caller gives up after a second or more without a first byte, its tenant's next requests try
+- A provider that hangs costs each streaming caller up to `first_byte_timeout` (30 s by default), counted from the request
+  to the first real event. Without streaming nothing arrives before the whole answer, so the limit there is `answer_timeout`
+  (120 s): raise it if you expect longer answers. If your callers give up sooner, set both below their timeout.
+- An answer that hits `answer_timeout` may just be long, so it does not count against the provider for everybody. Only that
+  tenant's next requests try the other providers first, for 30 seconds.
+- When a caller gives up after a second or more without a first byte, its tenant's next requests try
   the other providers first for 30 seconds. Other tenants are not affected: otherwise one could switch a provider off for all.
-- A 429 is not a failure. That provider is skipped until its `Retry-After` has passed.
+- A 429 is not a failure. That provider is skipped until its `Retry-After` has passed, and avoided for 1 to 30 seconds
+  while it keeps refusing if another one can take over. Such a move does not use up the retry limit.
+- A tenant may have `tenant_concurrency` requests open per worker (500 by default), then gets a 429. A client that stops
+  reading its stream is dropped after 30 seconds.
 
 ## MCP gateway
 
@@ -77,11 +84,11 @@ A call goes through these checks, in this order. The first that fails ends it:
 6. **Audit log.** The intent is committed before the call. If it cannot be, the call is not made.
 
 The caller's token never goes to a tool server. HTTP servers get their own credential, child processes get only the
-environment variables listed for them. A call that fails midway is never repeated: it may already have worked.
+environment variables listed for them, plus HOME, LOGNAME, PATH, SHELL, TERM and USER. A call that fails midway is never repeated: it may already have worked.
 
 ```bash
 breakwater mcp tools files                       # read what you are about to approve
-breakwater mcp approve files --tenant acme read_text_file
+breakwater mcp approve files --tenant acme read_text_file@0123456789abcdef    # the hash shown there
 breakwater audit keygen anchor                   # keep anchor.pem away from the database
 breakwater audit publish --clone ../anchors --key anchor.pem --forever    # signs and pushes every 5 minutes
 breakwater audit verify --clone ../my-own-clone --key anchor.pub.pem      # names the first broken row
@@ -92,12 +99,14 @@ Learn as the remote one) through the gateway with tokens from Keycloak. Its outp
 [docs/verification/stage5-e2e.txt](docs/verification/stage5-e2e.txt). GitHub's server was left out: it needs an account.
 
 **What the limits guarantee.** With burst `b`, rate `r`, batch `B` and `n` replicas, at most `b + r·t + n·B` calls are
-admitted in any window of `t` seconds, and a crashed replica loses at most `B`. With Redis down, replicas spend the
+admitted in any window of `t` seconds, and a crashed replica loses at most `B`. This holds while Redis keeps its data:
+each time it loses them, buckets start full again and another `b` calls get in. With Redis down, replicas spend the
 leases they hold (5 seconds at most) and then refuse.
 
 **What the audit log proves.** Changing, removing or reordering rows breaks the chain. Someone with full database
 access can rebuild the whole chain with valid hashes, so the head is signed and pushed to a separate repository every
-five minutes. Rewriting anything older than the last published head is detected. **The newest rows, up to five
+five minutes. Rewriting anything older than the last published head is detected,
+and `verify` warns if rows have waited more than ten minutes for one. **The newest rows, up to five
 minutes of them, are not protected yet.** Verify from your own clone: whoever holds the signing key and can force-push
 the repository could replace both.
 
@@ -106,15 +115,21 @@ the repository could replace both.
 - Each worker process starts its own copy of every child-process MCP server.
 - Their memory limit is checked twice a second, so a sudden allocation can overshoot it. They run as the gateway's user,
   without a sandbox: only run servers you would run yourself.
+- All tenants share one process per server and worker. A tenant whose calls take it down 3 times in 10 minutes
+  (`restart_window`) is refused for the rest of that time, and so is anyone whose calls were cut off each of those times.
+  After more than `max_restarts` the server stays off for everyone until the window has passed.
+- A server that starts a process in a session of its own escapes the memory limit and the clean-up.
+- The log keeps the caller's name (`sub`) as it is in the token, and only a fingerprint of arguments over 32 KB.
 - MCP resources, prompts, and tools that ask the user something midway are not passed through. Only tools are.
 - Redaction before logging finds emails, cards, Aadhaar, PAN, phone numbers with a country code, and common key formats.
   It does not find names or addresses.
 - Clients are registered in Keycloak by hand (`scripts/keycloak_setup.py`); Client ID Metadata Documents are not used.
-
 - Breakers, latency averages and retry budgets live in each worker process. Four workers each learn about an outage.
-- Usage rows are written once a second; a killed process loses up to a second of them.
+- Usage rows are written once a second; a killed process loses up to a second of them. If the connection breaks just after
+  PostgreSQL stored a batch but before it said so, that batch is stored twice (same `request_id`).
 - A revoked API key works for up to 60 seconds more, because key checks are cached.
-- Latency is measured on streams only. A model that is never streamed is routed by cost alone.
+- Latency is measured on streams only. A model that is never streamed is routed by cost alone. A dearer provider without
+  any measurement is assumed to be as fast as the best one, so it is chosen only when the cheaper one is unavailable.
 - A stream that ends early has no token counts from the provider. Its usage row is an estimate (4 characters a token),
   marked `estimated`.
 - Request fields outside the supported set (for example `logprobs`, `n`, `logit_bias`) are refused with a 400. Fields that only some

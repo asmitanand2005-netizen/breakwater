@@ -43,7 +43,7 @@ PATTERNS: list[tuple[str, re.Pattern[str], Callable[[str], bool]]] = [
         r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"
         r"|\b(?:sk|pk|rk|gsk|bw)[-_][A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}"
         r"|\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{30,}|\bxox[abprs]-[\w-]{10,}"
-        r"|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*", re.S), _always),
+        r"|(?<![\w-])eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*", re.S), _always),
     ("EMAIL", re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+"), _always),
     ("CARD", re.compile(r"(?<![\w.-])\d(?:[ -]?\d){12,18}(?![\w-])"), _luhn),
     ("AADHAAR", re.compile(r"(?<![\w.-])[2-9]\d{3}([ -]?)\d{4}\1\d{4}(?![\w-])"), _verhoeff),
@@ -79,10 +79,16 @@ class Redactor:
         if isinstance(value, str):
             return self.text(value)
         if isinstance(value, dict):
-            return {self.text(str(k)): self.value(v) for k, v in value.items()}
+            clean: dict[str, Any] = {}
+            for k, v in value.items():
+                name = self.text(str(k))
+                while name in clean:  # must not hide another argument
+                    name += "_"
+                clean[name] = self.value(v)
+            return clean
         if isinstance(value, list):
             return [self.value(v) for v in value]
         if isinstance(value, int) and not isinstance(value, bool) and abs(value) >= 10**11:
-            clean = self.text(str(value))
-            return value if clean == str(value) else clean
+            text = self.text(str(value))
+            return value if text == str(value) else text
         return value

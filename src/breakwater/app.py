@@ -1,5 +1,6 @@
 """Wires one worker process together: ASGI lifespan, REST routes and the gRPC server."""
 
+import asyncio
 import logging
 import os
 from collections.abc import Callable
@@ -11,7 +12,7 @@ from breakwater.authz.keys import KeyStore
 from breakwater.config import Config, build_models, load
 from breakwater.core.pipeline import Gateway
 from breakwater.telemetry import tracing
-from breakwater.telemetry.usage import UsageRow, UsageWriter
+from breakwater.telemetry.usage import CLOSE_SECONDS, UsageRow, UsageWriter
 from breakwater.transport import grpc as grpc_transport
 from breakwater.transport.rest import Authenticate, RestApp
 
@@ -51,7 +52,7 @@ class Worker:
             self._usage.start()
             record = self._usage.add
         models = build_models(self.cfg)
-        self.gateway = Gateway(models, self.cfg.cost_weight, record)
+        self.gateway = Gateway(models, self.cfg.cost_weight, record, self.cfg.tenant_concurrency)
         self.rest = RestApp(self.gateway, authenticate)
         if self.cfg.grpc_port is not None:
             address = f"{self.cfg.host}:{self.cfg.grpc_port}"
@@ -75,7 +76,10 @@ class Worker:
         if self._usage:
             await self._usage.close()
         if self._pool:
-            await self._pool.close()
+            try:
+                await asyncio.wait_for(self._pool.close(), CLOSE_SECONDS)
+            except TimeoutError:
+                self._pool.terminate()  # a silent database must not keep the process alive
         if self._tracing:
             self._tracing.shutdown()
 

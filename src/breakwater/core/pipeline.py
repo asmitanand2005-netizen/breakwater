@@ -42,6 +42,7 @@ class Call:
     started: float = field(default_factory=time.perf_counter)
     upstream_s: float = 0.0  # time spent waiting on providers, including failed tries and backoff
     deployment: Deployment | None = None
+    counted: bool = False  # among its tenant's open requests, until finish()
 
 
 class ChatStream:
@@ -129,8 +130,11 @@ def _describe_usage(span: Any, usage: Usage | None) -> None:
 
 class Gateway:
     def __init__(
-        self, models: dict[str, list[Deployment]], cost_weight: float, record: Callable[[UsageRow], None]
-    ) -> None:
+        self, models: dict[str, list[Deployment]], cost_weight: float, record: Callable[[UsageRow], None],
+        tenant_concurrency: int = 500,
+    ) -> None:  # fmt: skip
+        self._limit = tenant_concurrency
+        self._open: dict[str, int] = {}  # requests under way per tenant
         self.models = models
         self._weight = cost_weight
         self._record = record
@@ -149,6 +153,7 @@ class Gateway:
         async def once(dep: Deployment, permit: Permit, span: Any) -> ChatCompletion:
             reply = await dep.provider.complete(req, dep.model)
             permit.ok()
+            dep.health.answered()
             _describe_usage(span, reply.usage)
             span.end()
             return reply
@@ -169,6 +174,7 @@ class Gateway:
                 first = await anext(chunks, None)
                 if first is None:
                     raise UpstreamError(Kind.RETRYABLE, f"{dep.provider.name} sent an empty stream")
+                dep.health.answered()
             except BaseException:
                 await chunks.aclose()
                 raise
@@ -180,6 +186,11 @@ class Gateway:
         self, req: ChatRequest, call: Call, once: Callable[[Deployment, Permit, Any], Awaitable[T]]
     ) -> T:
         try:
+            if self._open.get(call.tenant, 0) >= self._limit:
+                message = f"You already have {self._limit} requests open here"
+                raise GatewayError(429, "too_many_open_requests", message, 1)
+            self._open[call.tenant] = self._open.get(call.tenant, 0) + 1
+            call.counted = True
             return await self._attempts(req, call, once)
         except asyncio.CancelledError:
             self.finish(call, call.deployment, req, None, "client_closed", bool(req.stream))
@@ -206,8 +217,9 @@ class Gateway:
         root = trace.set_span_in_context(call.span)
         self._budget.earn()
         # Skipped while there is another provider to try.
-        tried = self._avoided(call.tenant, deployments) if self._avoid else set()
+        tried = self._avoided(call.tenant, deployments)
         broken: set[str] = set()  # fatal there: never again for this request
+        attempted: set[str] = set()
         last: UpstreamError | None = None
         for attempt in range(retry.MAX_ATTEMPTS):
             with tracer.start_as_current_span("routing", root) as span:
@@ -221,9 +233,11 @@ class Gateway:
                     span.set_attribute("breakwater.deployment", dep.name)
             if dep is None:
                 raise last or self._none_usable(deployments, needs)
-            if attempt and not self._budget.spend():
-                assert last
+            # Taking a rate-limited request to another provider is its first try there, not extra load.
+            moved = last and last.kind is Kind.RATE_LIMITED and dep.name not in attempted
+            if last and not moved and not self._budget.spend():
                 raise last
+            attempted.add(dep.name)
             call.deployment = dep
             permit = dep.health.breaker.acquire()
             dep.health.quota.take()
@@ -243,7 +257,7 @@ class Gateway:
                 return await once(dep, permit, span)
             except UpstreamError as e:
                 last = e
-                wait = self._after_failure(e, dep, permit, attempt)
+                wait = self._after_failure(e, call.tenant, dep, permit, attempt)
                 span.set_status(Status(StatusCode.ERROR, e.message))
                 span.set_attribute("error.type", str(e.upstream_status or e.code))
                 span.end()
@@ -277,15 +291,23 @@ class Gateway:
         would let one of them switch a provider off for everybody.
         """
         if waited >= GAVE_UP_AFTER:
-            if len(self._avoid) >= MAX_AVOIDED:
-                self._avoid.clear()
-            self._avoid[tenant, dep.name] = time.monotonic() + AVOID_SECONDS
+            self._avoid_for(tenant, dep)
+
+    def _avoid_for(self, tenant: str, dep: Deployment) -> None:
+        if len(self._avoid) >= MAX_AVOIDED:
+            self._avoid.clear()
+        self._avoid[tenant, dep.name] = time.monotonic() + AVOID_SECONDS
 
     def _avoided(self, tenant: str, deployments: list[Deployment]) -> set[str]:
         now = time.monotonic()
-        return {d.name for d in deployments if self._avoid.get((tenant, d.name), 0) > now}
+        return {
+            d.name for d in deployments
+            if d.health.avoid_until > now or self._avoid.get((tenant, d.name), 0) > now
+        }  # fmt: skip
 
-    def _after_failure(self, e: UpstreamError, dep: Deployment, permit: Permit, attempt: int) -> float | None:
+    def _after_failure(
+        self, e: UpstreamError, tenant: str, dep: Deployment, permit: Permit, attempt: int
+    ) -> float | None:
         """Update that deployment's health. Returns how long it asked us to wait, None for "do not retry"."""
         if e.kind is Kind.CLIENT_ERROR:
             permit.release()
@@ -293,9 +315,13 @@ class Gateway:
         if e.kind is Kind.RATE_LIMITED:
             permit.release()
             wait = e.retry_after if e.retry_after is not None else retry.BASE_DELAY * 2**attempt
-            dep.health.limited_until = time.monotonic() + wait
+            dep.health.rate_limited(time.monotonic(), wait)
             return wait
-        permit.fail()
+        if e.slow_answer:
+            permit.release()
+            self._avoid_for(tenant, dep)
+        else:
+            permit.fail()
         if e.retry_after:
             dep.health.limited_until = time.monotonic() + e.retry_after
         return 0.0
@@ -309,6 +335,11 @@ class Gateway:
         self, call: Call, dep: Deployment | None, req: ChatRequest, usage: Usage | None, status: str,
         stream: bool, estimated: bool = False,
     ) -> None:  # fmt: skip
+        if call.counted:
+            call.counted = False
+            self._open[call.tenant] -= 1
+            if not self._open[call.tenant]:
+                del self._open[call.tenant]
         usage = usage or Usage()
         total = time.perf_counter() - call.started
         with contextlib.suppress(Exception):  # accounting must never fail a request

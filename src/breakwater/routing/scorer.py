@@ -48,4 +48,7 @@ def choose(
     if len(usable) == 1:
         return usable[0]
     ranked = scores(usable, tokens_in, tokens_out or DEFAULT_OUTPUT_TOKENS, weight)
-    return usable[min(range(len(usable)), key=ranked.__getitem__)]
+    # On a tie the unmeasured one goes first, or it would never get its first sample.
+    return usable[
+        min(range(len(usable)), key=lambda i: (ranked[i], usable[i].health.ttft.value() is not None))
+    ]

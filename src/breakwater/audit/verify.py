@@ -3,6 +3,7 @@
 import json
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 import asyncpg
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -18,6 +19,7 @@ class Report:
     anchored: int = 0  # highest sequence covered by a published, matching head
     problem: str | None = None
     first_bad: int | None = None
+    waiting_minutes: float = 0.0  # age of the oldest row no published head covers. By the log's own clock
     open_intents: list[str] = field(default_factory=list)
 
     @property
@@ -39,6 +41,7 @@ async def verify_chain(db: asyncpg.Connection, chain: str, anchors: list[Anchor]
             return report.fail(a.sequence, f"two different heads were published for row {a.sequence}")
     previous, sequence = GENESIS, 0
     intents: dict[str, None] = {}
+    waiting_since: str | None = None
     async with db.transaction(isolation="repeatable_read", readonly=True):
         async for row in db.cursor(
             "SELECT sequence, event, previous_hash, row_hash FROM audit_log WHERE chain_id = $1"
@@ -59,15 +62,20 @@ async def verify_chain(db: asyncpg.Connection, chain: str, anchors: list[Anchor]
                         f"the chain was rewritten: row {sequence} differs from the published head,"
                         f" so the change is somewhere in rows {report.anchored + 1} to {sequence}",
                     )
-                report.anchored = sequence
+                report.anchored, waiting_since = sequence, None
             previous = row["row_hash"]
             event = json.loads(row["event"])
+            if sequence not in expected and waiting_since is None:
+                waiting_since = event["time"]
             if event.get("type") == "intent":
                 intents[event["call_id"]] = None
             elif event.get("type") == "result":
                 intents.pop(event["call_id"], None)
         head = await db.fetchrow("SELECT sequence, head_hash FROM audit_head WHERE chain_id = $1", chain)
     report.open_intents = list(intents)
+    if waiting_since and expected:
+        waited = datetime.now(UTC) - datetime.fromisoformat(waiting_since)
+        report.waiting_minutes = waited.total_seconds() / 60
     if missing := [s for s in expected if s > sequence]:
         return report.fail(
             sequence + 1, f"the chain was cut: it ends at {sequence}, a published head covers {max(missing)}"

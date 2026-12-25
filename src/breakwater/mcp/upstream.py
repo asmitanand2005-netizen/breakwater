@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
-from mcp import Client, ConnectionClosedError, RequestTimeoutError, StdioServerParameters
+from mcp import Client, ConnectionClosedError, MCPError, RequestTimeoutError, StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
 from mcp_types import CallToolResult, Tool
 
@@ -26,6 +26,8 @@ LAUNCHER = str(Path(__file__).with_name("launcher.py"))
 OLD_SERVER_TTL = 60.0  # servers from before the 2026-07-28 spec do not say how long a list is good for
 PING_TIMEOUT = 5.0
 CACHED_USERS = 1000
+MAX_PAGES = 100
+TENANT_CRASHES = 3  # within restart_window, then this server takes no more calls from that tenant for a while
 
 
 class Unavailable(Exception):
@@ -49,7 +51,8 @@ class Upstream:
         self._ready, self._broken = asyncio.Event(), asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self._restarts: deque[float] = deque()
-        self.gave_up = False
+        self.gave_up = False  # until the oldest restart is restart_window ago
+        self._crashes: dict[str, deque[float]] = {}  # per tenant
         self._listings: OrderedDict[str | None, _Listing] = OrderedDict()  # None: shared by every user
         self._listing_locks: dict[str, asyncio.Lock] = {}
 
@@ -102,9 +105,11 @@ class Upstream:
                 while self._restarts[0] < now - self._cfg.restart_window:
                     self._restarts.popleft()
                 if len(self._restarts) > self._cfg.max_restarts:
-                    log.error("mcp server %s keeps failing, giving up on it", self.name)
+                    wait = self._restarts[0] + self._cfg.restart_window - now
+                    log.error("mcp server %s keeps failing, leaving it off for %.0f s", self.name, wait)
                     self.gave_up = True
-                    return
+                    await asyncio.sleep(wait)
+                    self.gave_up = False
             delay = 0.5 if now - began > 60 else min(delay * 2, 30)
             await asyncio.sleep(delay)
 
@@ -117,7 +122,7 @@ class Upstream:
 
     async def _connected(self) -> Client:
         if self.gave_up:
-            raise Unavailable(f"{self.name} failed too often and was stopped")
+            raise Unavailable(f"{self.name} failed too often and is stopped for now")
         try:
             async with asyncio.timeout(self._cfg.connect_wait):
                 await self._ready.wait()
@@ -149,7 +154,7 @@ class Upstream:
         ttl, shared, cursor = float("inf"), True, None
         asked = time.monotonic()
         try:
-            while True:
+            for _ in range(MAX_PAGES):
                 page = await client.list_tools(cursor=cursor)
                 tools |= {t.name: t for t in page.tools}
                 told = "ttl_ms" in page.model_fields_set
@@ -158,12 +163,16 @@ class Upstream:
                 cursor = page.next_cursor
                 if not cursor:
                     break
+            else:
+                raise Unavailable(f"the tool list of {self.name} does not end")
         except ConnectionClosedError as e:
             self._drop(client)
             raise Unavailable(f"{self.name} closed the connection") from e
         except RequestTimeoutError as e:
             self._drop(client)
             raise Unavailable(f"{self.name} did not list its tools in time") from e
+        except MCPError as e:
+            raise Unavailable(f"{self.name} cannot list its tools: {e}") from e
         key = None if shared else user
         self._listings[key] = _Listing(tools, asked + ttl)
         self._listings.move_to_end(key)
@@ -171,21 +180,43 @@ class Upstream:
             self._listings.popitem(last=False)
         return tools
 
-    async def call(self, tool: str, arguments: dict[str, Any] | None) -> CallToolResult:
+    async def call(self, tenant: str, tool: str, arguments: dict[str, Any] | None) -> CallToolResult:
+        if self._crashed_too_often(tenant):
+            raise Unavailable(
+                f"{self.name} went down during {TENANT_CRASHES} of your calls and refuses more for now"
+            )
         client = await self._connected()
         try:
             return await client.call_tool(tool, arguments, read_timeout_seconds=self._cfg.timeout)
         except ConnectionClosedError as e:
             self._drop(client)
+            self._note_crash(tenant)
             raise OutcomeUnknown(f"{self.name} closed the connection during the call") from e
         except RequestTimeoutError as e:
-            await self._restart_if_stuck(client)
+            if await self._restart_if_stuck(client):
+                self._note_crash(tenant)
             raise OutcomeUnknown(f"{self.name} did not answer within {self._cfg.timeout:g} s") from e
 
-    async def _restart_if_stuck(self, client: Client) -> None:
+    def _crashed_too_often(self, tenant: str) -> bool:
+        """All tenants share the process, so one that keeps crashing it must be stopped before the restart cap
+        switches it off for everybody. Bystanders whose calls were cut off count too: nobody can tell."""
+        crashes = self._crashes.get(tenant)
+        while crashes and crashes[0] < time.monotonic() - self._cfg.restart_window:
+            crashes.popleft()
+        if not crashes:
+            self._crashes.pop(tenant, None)
+        return bool(crashes) and len(crashes or ()) >= TENANT_CRASHES
+
+    def _note_crash(self, tenant: str) -> None:
+        if self._cfg.command:
+            self._crashes.setdefault(tenant, deque()).append(time.monotonic())
+
+    async def _restart_if_stuck(self, client: Client) -> bool:
         """One slow tool is no reason to kill the calls beside it. A server that answers nothing is."""
         try:
             async with asyncio.timeout(PING_TIMEOUT):
                 await client.list_tools()
+            return False
         except Exception:
             self._drop(client)
+            return True
