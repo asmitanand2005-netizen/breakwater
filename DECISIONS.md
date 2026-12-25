@@ -98,3 +98,16 @@ Each was put to an independent read-only reviewer who was not told the preferred
 - **Trade-off:** each tenant pays for one failed request per worker and 30 s before it is moved.
 - **Reviewer's view:** agreed that (a) lets one tenant hurt the others, and called (b) worse. (d) came after that review.
 - **Undo:** `_note_given_up` and `_avoided` in `core/pipeline.py`.
+
+## D13. What one caller may do to the others
+
+From the second stage 3 review (2026-12-25). Decided by the author, put to the next reviewer with the code.
+
+- **Rate limits.** Moving a refused request to another provider does not use the retry budget: the refusing provider did
+  no work, and it is the first try at the next one. The provider is then avoided for 1, 2, 4 ... 30 seconds. Rejected:
+  counting a 429 as a breaker failure, which would close off a sole provider that is only briefly over quota.
+- **Long answers.** Without streaming, a long answer and a hanging provider look the same. `answer_timeout` (120 s) is
+  separate from `first_byte_timeout`, and reaching it affects only that tenant's routing. The cost: a provider that hangs
+  on unary requests only is found by each tenant separately.
+- **Open requests.** 500 per tenant and worker, and unread streams end after 30 seconds. The connection pool no longer has
+  a limit of its own, since waiting for a free connection looked like a slow provider.

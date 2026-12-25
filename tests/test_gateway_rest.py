@@ -137,6 +137,7 @@ async def test_client_error_is_not_retried(two, mock):
 async def test_retry_after_is_honoured_then_the_limited_provider_is_skipped(two, mock):
     await mock.set("a", fault="429", retry_after="30")
     assert (await ask(two, mock))[0] == 200
+    await asyncio.sleep(1.1)  # a refusal without the header would be forgotten by now
     assert (await ask(two, mock))[0] == 200
     counts = (await mock.stats())["counts"]
     assert counts["a.429"] == 1 and counts["b.ok"] == 2
