@@ -5,7 +5,7 @@ src/breakwater/mcp/proxy.py|if tool_hash\(offered\) != policy.tool_hash:|if Fals
 src/breakwater/mcp/proxy.py|if tool and tool_hash\(tool\) == p.tool_hash:|if tool:|tests/test_mcp.py -k changed_description
 src/breakwater/mcp/proxy.py|if p.scope in caller.scopes and p.server|if p.server|tests/test_mcp.py -k list_shows
 src/breakwater/mcp/proxy.py|refusal = await self._decide\(caller, params.name\)|refusal = None|tests/test_mcp.py -k handler_checks
-src/breakwater/mcp/proxy.py|"arguments": Redactor\(\).value\(params.arguments\)|"arguments": params.arguments|tests/test_mcp.py -k personal
+src/breakwater/mcp/proxy.py|return Redactor\(\).value\(arguments\)|return arguments|tests/test_mcp.py -k personal
 src/breakwater/mcp/proxy.py|await asyncio.shield\(writing\)|writing.cancel()|tests/test_mcp.py -k hangs_up
 src/breakwater/mcp/upstream.py|key = None if shared else user|key = None|tests/test_mcp.py -k private_lists
 src/breakwater/mcp/upstream.py|asked \+ ttl|asked + 9999|tests/test_mcp.py -k ttl

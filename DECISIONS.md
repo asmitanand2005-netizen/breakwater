@@ -132,3 +132,8 @@ From the second stage 3 review (2026-12-25). Decided by the author, put to the n
   on unary requests only is found by each tenant separately.
 - **Open requests.** 500 per tenant and worker, and unread streams end after 30 seconds. The connection pool no longer has
   a limit of its own, since waiting for a free connection looked like a slow provider.
+
+## D14. After the stage 5 review
+- **A tenant that crashes a shared server** is refused by it after 3 crashes in `restart_window`; the server itself is tried again after the window instead of staying off for good. Rejected: one process per tenant, which multiplies memory by the number of tenants, and blocking only the one tool, since a tenant may have several that crash.
+- **Where the publisher reads what is published:** from signed lines in the repository, never from the database, which is what the log is meant to protect against. The `audit_anchor` table is only a convenience.
+- **What cannot be logged is not accepted:** NaN, numbers out of range, nesting over 100 levels, and lone surrogates get a 400 before any decision.
