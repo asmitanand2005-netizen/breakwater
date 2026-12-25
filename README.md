@@ -55,11 +55,15 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
 - A provider that hangs costs each streaming caller up to `first_byte_timeout` (30 s by default), counted from the request
   to the first real event. Without streaming nothing arrives before the whole answer, so the limit there is `answer_timeout`
   (120 s): raise it if you expect longer answers. If your callers give up sooner, set both below their timeout.
-- An answer that hits `answer_timeout` may just be long, so it does not count against the provider for everybody. Only that
-  tenant's next requests try the other providers first, for 30 seconds.
+- An answer that hits `answer_timeout` may just be long, and a 403 can mean that one prompt was flagged. Either sends that
+  tenant's next requests to the other providers first for 30 seconds. It counts against the provider for everybody only
+  when three tenants have met it without a success in between.
+- A slow start of a stream always counts against the provider. If your prompts can take longer than `first_byte_timeout`
+  to start, raise it: ten such streams of one tenant switch the provider off for all.
+- While a provider is being probed, a stream counts as a success only when it has ended well. If there is no other
+  provider, requests are let through as soon as a stream has started.
 - When a caller gives up after a second or more without a first byte, its tenant's next requests try
   the other providers first for 30 seconds. Other tenants are not affected: otherwise one could switch a provider off for all.
-- A 403 can mean that one prompt was flagged, so it moves the request on but affects only that tenant's routing.
 - A 429 is not a failure. That provider is skipped until its `Retry-After` has passed, and avoided for 1 to 30 seconds
   while it keeps refusing if another one can take over. Such a move does not use up the retry limit.
 - A tenant may have `tenant_concurrency` requests open per worker (500 by default), then gets a 429. A client that stops

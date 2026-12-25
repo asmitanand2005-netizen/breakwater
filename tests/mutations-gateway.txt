@@ -42,7 +42,7 @@ src/breakwater/transport/rest.py|asyncio.timeout\(WRITE_SECONDS\)|asyncio.timeou
 src/breakwater/transport/grpc.py|asyncio.timeout\(WRITE_SECONDS\)|asyncio.timeout(None)|tests/test_pressure.py -k unread
 src/breakwater/app.py|await asyncio.wait_for\(self._pool.close\(\), CLOSE_SECONDS\)|await self._pool.close()|tests/test_pressure.py -k silent
 src/breakwater/routing/scorer.py|\(ranked\[i\], usable.*?None\)|ranked[i]|tests/test_pressure.py -k quick
-src/breakwater/core/pipeline.py|permit.started\(\)|pass|tests/test_pressure.py -k recovery
+src/breakwater/core/pipeline.py|permit.started\(\)|pass|tests/test_pressure.py -k hold_up
 src/breakwater/routing/breaker.py|or self._clock\(\) - self._probed_at >= PROBE_WAIT|or False|tests/test_routing.py -k slow_probes
 src/breakwater/routing/breaker.py|if epoch != self._epoch:|if False:|tests/test_routing.py -k before_a_state
 src/breakwater/core/pipeline.py|(finally:\n            )self._permit.release\(\)|\1pass|tests/test_pressure.py -k closed_stream
@@ -52,3 +52,15 @@ src/breakwater/providers/base.py|allow_redirects=False|allow_redirects=True|test
 src/breakwater/providers/base.py|only_this_tenant=status == 403|only_this_tenant=False|tests/test_pressure.py -k flagged
 src/breakwater/core/pipeline.py|total - call.upstream_s\) \* 1000|total - call.upstream_s)|tests/test_pressure.py -k overhead
 src/breakwater/transport/rest.py|await _write\(send, last, more=False\)|await send({"type": "http.response.body", "body": last, "more_body": False})|tests/test_pressure.py -k unread
+src/breakwater/core/pipeline.py|in \(Kind.RATE_LIMITED, Kind.FATAL\)|in (Kind.RATE_LIMITED,)|tests/test_pressure.py -k asks_once
+src/breakwater/routing/breaker.py|len\(self._breaker._suspects\) >= SUSPECT_TENANTS|False|tests/test_pressure.py -k asks_once
+src/breakwater/routing/breaker.py|len\(self._breaker._suspects\) >= SUSPECT_TENANTS|True|tests/test_pressure.py -k flagged
+src/breakwater/routing/breaker.py|            self._breaker._streaming = True|            self.ok()|tests/test_pressure.py -k die_late
+src/breakwater/core/pipeline.py|self._status = "interrupted"\n                    self._permit.fail\(\)|self._status = "interrupted"\n                    self._permit.release()|tests/test_pressure.py -k count_against
+src/breakwater/providers/base.py|= limit.expired\(\)|= True|tests/test_pressure.py -k count_against
+src/breakwater/core/pipeline.py|permit.suspect\(tenant\)|pass|tests/test_pressure.py -k free_the_probe
+src/breakwater/core/pipeline.py|            self._avoid_for\(tenant, dep\)\n        else|            pass\n        else|tests/test_pressure.py -k free_the_probe
+src/breakwater/core/pipeline.py|if e.kind is Kind.RATE_LIMITED:\n            permit.release\(\)|if e.kind is Kind.RATE_LIMITED:|tests/test_pressure.py -k free_the_probe
+src/breakwater/core/pipeline.py|if call.left_waiting else None|if True else None|tests/test_pressure.py -k costs_nothing
+src/breakwater/core/pipeline.py|self._avoid\[tenant, d.name\] = now \+ AVOID_SECONDS|pass|tests/test_pressure.py -k finds_out
+src/breakwater/core/pipeline.py|or pick\(broken, True\)|or None|tests/test_pressure.py -k hold_up

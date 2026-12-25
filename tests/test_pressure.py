@@ -141,9 +141,6 @@ async def test_long_answers_do_not_switch_a_provider_off(mock):
             ) as r:
                 return r.status
 
-        async def by_name(authorization):
-            return authorization
-
         g.app.worker.rest._authenticate = by_name
         assert set(await asyncio.gather(*(answer(long, "ann") for _ in range(12)))) == {504}
         assert [await answer(chat_body(), "bob") for _ in range(10)] == [200] * 10
@@ -182,10 +179,6 @@ async def test_an_answer_may_take_longer_than_the_first_byte_of_a_stream(mock):
 async def test_a_tenant_can_only_hold_so_many_requests(mock):
     await mock.set("a", delay_ms=500, chunk_ms=0)
     async with run_gateway(config(mock.url, only_a=True, tenant_concurrency=5)) as g:
-
-        async def by_name(authorization):
-            return authorization
-
         g.app.worker.rest._authenticate = by_name
 
         async def one(who, stream):
@@ -318,9 +311,12 @@ async def test_long_streams_do_not_hold_up_the_recovery(two, mock):
         for _ in range(3):
             r = await stack.enter_async_context(mock.http.post(f"{two.url}/v1/chat/completions", json=body))
             await r.content.readline()
-        assert breaker.state.value == "closed"
+        assert breaker.state.value == "half_open"  # nothing has ended yet
         await mock.set("a", delay_ms=0)
-        assert (await ask(two, mock, "only-a"))[0] == 200
+        assert (await ask(two, mock))[0] == 200  # there is another provider, so that one takes it
+        assert (await mock.stats())["counts"]["b.ok"] == 1
+        assert [(await ask(two, mock, "only-a"))[0] for _ in range(5)] == [200] * 5
+        assert breaker.state.value == "closed"
 
 
 @pytest.mark.parametrize("ending", ["client error", "cancelled"])
@@ -361,6 +357,116 @@ async def test_flagged_prompts_do_not_switch_a_provider_off(mock):
             async with mock.http.post(f"{g.url}/v1/chat/completions", json=bad) as r:
                 assert r.status == 502 and "SECRET" not in await r.text()
         assert (await ask(g, mock))[0] == 200
+
+
+async def by_name(authorization):
+    return authorization or "ann"
+
+
+async def test_a_refused_key_is_noticed_even_if_every_tenant_asks_once(mock):
+    async def refused(r):
+        return web.json_response({"error": {"message": "no"}}, status=403)
+
+    await mock.set("b", delay_ms=0)
+    async with upstream(refused) as url:
+        cfg = config(url)
+        cfg["providers"]["b"] = provider(mock.url, "b")
+        async with run_gateway(cfg) as g:
+            g.app.worker.rest._authenticate = by_name
+
+            async def one(i):
+                async with mock.http.post(
+                    f"{g.url}/v1/chat/completions", json=chat_body(), headers={"Authorization": f"t{i}"}
+                ) as r:
+                    return r.status
+
+            assert await asyncio.gather(*(one(i) for i in range(100))) == [200] * 100
+            assert g.gateway._budget.balance > 24  # a refusal costs no retry
+            assert g.gateway.models["chat"][0].health.breaker.state.value == "open"
+
+
+async def test_streams_that_die_late_do_not_win_a_provider_back(two, mock):
+    await mock.set("a", fault="drop", fault_after=5, delay_ms=0, chunk_ms=100, chunks=50)
+    breaker = half_open(two.gateway, probes_out=0)
+    got = await asyncio.gather(*(ask(two, mock, stream=True) for _ in range(40)))
+    assert sum(b"[DONE]" not in body for _, body, *_ in got) == 3  # only the probes
+    assert breaker.state.value == "open"
+
+
+async def test_broken_streams_and_connections_count_against_a_provider(two, mock):
+    window = two.gateway.models["only-a"][0].health.breaker._window
+    await mock.set("a", fault="drop", fault_after=2, delay_ms=0, chunk_ms=0)
+    await ask(two, mock, "only-a", stream=True)
+    assert list(window) == [False]
+    await ask(two, mock, "only-a")
+    assert window.count(False) == 4  # three tries, connection cut each time
+
+
+@pytest.mark.parametrize("fault", ["429", "403", "slow"])
+async def test_refusals_free_the_probe_and_send_the_tenant_elsewhere(mock, fault):
+    calls = []
+
+    async def handler(r):
+        calls.append(1)
+        if fault == "slow":
+            await asyncio.sleep(3)
+        return web.json_response({"error": {"message": "no"}}, status=429 if fault == "429" else 403)
+
+    await mock.set("b", delay_ms=0)
+    async with upstream(handler) as url:
+        cfg = config(url, answer_timeout=0.3)
+        cfg["providers"]["b"] = provider(mock.url, "b")
+        cfg["models"]["only-a"] = cfg["models"]["chat"][:1]
+        async with run_gateway(cfg) as g:
+            rows = []
+            g.gateway._record = rows.append
+            breaker = half_open(g.gateway)
+            assert (await ask(g, mock))[0] == 200 and breaker.available()
+            assert [(await ask(g, mock))[0] for _ in range(4)] == [200] * 4 and len(calls) == 1
+            if fault == "slow":
+                await ask(g, mock, "only-a")
+                assert (rows[-1].status, rows[-1].tokens_in, rows[-1].estimated) == (
+                    "upstream_timeout",
+                    3,
+                    True,
+                )
+
+
+async def test_after_the_pause_one_request_finds_out_for_the_tenant(two, mock):
+    gw = two.gateway
+    dep = gw.models["chat"][0]
+    await mock.set("a", delay_ms=300)
+    gw._avoid["anonymous", dep.name] = time.monotonic() - 1
+    await asyncio.gather(*(ask(two, mock) for _ in range(6)))
+    counts = (await mock.stats())["counts"]
+    assert (counts["a.started"], counts["b.started"]) == (1, 5)
+    assert gw._avoid == {}  # it answered, so everybody may go back
+    await ask(two, mock)
+    assert (await mock.stats())["counts"]["a.started"] == 2
+
+
+async def test_leaving_during_a_pause_between_tries_costs_nothing(two, mock, monkeypatch):
+    rows = []
+    monkeypatch.setattr(two.gateway, "_record", rows.append)
+    await mock.set("a", fault="429", retry_after="1.5")
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(ask(two, mock, "only-a"), 0.4)
+    await asyncio.sleep(0.1)
+    assert (rows[0].status, rows[0].tokens_in, rows[0].estimated) == ("client_closed", 0, False)
+
+
+async def test_a_long_answer_arrives_whole(mock):
+    text = "é" * 300_000
+
+    async def long(r):
+        answer = json.loads(json.dumps(ANSWER))
+        answer["choices"][0]["message"]["content"] = text
+        return web.json_response(answer)
+
+    async with upstream(long) as url, run_gateway(config(url, only_a=True)) as g:
+        _, body, headers, _ = await ask(g, mock)
+        assert json.loads(body)["choices"][0]["message"]["content"] == text
+        assert int(headers["Content-Length"]) == len(body)
 
 
 async def test_retry_after_on_a_503_and_no_redirects(mock):
