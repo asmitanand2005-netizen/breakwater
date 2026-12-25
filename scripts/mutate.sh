@@ -12,6 +12,8 @@ s = open(sys.argv[1]).read(); n, k = re.subn(sys.argv[2], sys.argv[3], s, count=
 open(sys.argv[1], "w").write(n); sys.exit(k != 1)
 P
   if (cd "$d" && PYTHONPATH=src:. "$OLDPWD/.venv/bin/python" -m pytest -q -x -n 2 --timeout=60 -p no:cacheprovider $tests >out.txt 2>&1)
-  then echo "SURVIVED  $2"; else echo "caught    $2  <- $(grep -m1 -oE '^FAILED [^ ]+' "$d/out.txt" || tail -1 "$d/out.txt")"; fi
+  then echo "SURVIVED  $2"
+  elif ! grep -q "^FAILED\|^ERROR" "$d/out.txt"; then echo "NO TEST RAN  $2  <- $(tail -1 "$d/out.txt")"
+  else echo "caught    $2  <- $(grep -m1 -oE '^FAILED [^ ]+' "$d/out.txt" || tail -1 "$d/out.txt")"; fi
 }
 i=0; while read -r line; do [ -n "$line" ] && { i=$((i + 1)); run $i "$line" & (( i % 4 == 0 )) && wait; }; done; wait
