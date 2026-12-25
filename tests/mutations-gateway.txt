@@ -64,3 +64,12 @@ src/breakwater/core/pipeline.py|if e.kind is Kind.RATE_LIMITED:\n            per
 src/breakwater/core/pipeline.py|if call.left_waiting else None|if True else None|tests/test_pressure.py -k costs_nothing
 src/breakwater/core/pipeline.py|self._avoid\[tenant, d.name\] = now \+ AVOID_SECONDS|pass|tests/test_pressure.py -k finds_out
 src/breakwater/core/pipeline.py|or pick\(broken, True\)|or None|tests/test_pressure.py -k hold_up
+src/breakwater/core/pipeline.py|if self._asked is not None:|if False:|tests/test_pressure.py -k stalled
+src/breakwater/core/pipeline.py|chunk = await anext\(self._rest\)\n                    self._asked = None|chunk = await anext(self._rest)|tests/test_pressure.py -k stalled
+src/breakwater/core/pipeline.py|permit.started\(\)\n                dep.health.answered\(\)|permit.started()\n                self.answered(call.tenant, dep)|tests/test_pressure.py -k stalled
+src/breakwater/core/pipeline.py|\[d for d in deployments if needs <= d.features\]\)|deployments)|tests/test_pressure.py -k prolong
+src/breakwater/core/pipeline.py|"ok", None\n                    self._permit.ok\(\)|"ok", None\n                    self._permit.release()|tests/test_pressure.py -k has_ended
+src/breakwater/providers/base.py|only_this_tenant=status == 403|only_this_tenant=status in (401, 403)|tests/test_pressure.py -k at_once
+src/breakwater/core/pipeline.py|sum\(len\(t.function.arguments or ""\) for t in c.message.tool_calls or \(\)\)|0|tests/test_pressure.py -k overhead
+src/breakwater/routing/breaker.py|if self._epoch == self._breaker._epoch:\n            self._breaker._streaming|if True:\n            self._breaker._streaming|tests/test_routing.py -k last_resort
+src/breakwater/core/pipeline.py|refused and dep.name not in attempted|refused|tests/test_pressure.py -k going_back
