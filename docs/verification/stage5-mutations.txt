@@ -2,7 +2,6 @@ caught    src/breakwater/authz/oauth.py|options=\{|options={"verify_aud": False,
 caught    src/breakwater/authz/oauth.py|audience=self._audience, issuer=self._issuer,|audience=self._audience,|tests/test_mcp.py -k bad_tokens  <- FAILED tests/test_mcp.py::test_bad_tokens_get_401
 caught    src/breakwater/mcp/proxy.py|if policy.scope not in caller.scopes:|if False:|tests/test_mcp.py -k missing_scope  <- FAILED tests/test_mcp.py::test_missing_scope_is_a_logged_403
 caught    src/breakwater/mcp/proxy.py|if tool_hash\(offered\) != policy.tool_hash:|if False:|tests/test_mcp.py -k changed_description  <- FAILED tests/test_mcp.py::test_a_changed_description_blocks_the_tool_until_approved_again
-NO MATCH  src/breakwater/mcp/proxy.py|"arguments": Redactor\(\).value\(params.arguments\)|"arguments": params.arguments|tests/test_mcp.py -k personal
 caught    src/breakwater/mcp/proxy.py|refusal = await self._decide\(caller, params.name\)|refusal = None|tests/test_mcp.py -k handler_checks  <- FAILED tests/test_mcp.py::test_the_handler_checks_again_by_itself
 caught    src/breakwater/mcp/proxy.py|if tool and tool_hash\(tool\) == p.tool_hash:|if tool:|tests/test_mcp.py -k changed_description  <- FAILED tests/test_mcp.py::test_a_changed_description_blocks_the_tool_until_approved_again
 caught    src/breakwater/mcp/proxy.py|if p.scope in caller.scopes and p.server|if p.server|tests/test_mcp.py -k list_shows  <- FAILED tests/test_mcp.py::test_list_shows_only_what_the_caller_may_use
@@ -34,3 +33,4 @@ caught    src/breakwater/audit/anchor.py|if old.check\(key.public_key\(\)\) and 
 caught    src/breakwater/audit/verify.py|report.waiting_minutes = |_ = |tests/test_audit.py -k waiting  <- FAILED tests/test_audit.py::test_rows_waiting_long_for_a_head_are_pointed_out
 caught    src/breakwater/cli.py|if a.clone and not anchors:|if False:|tests/test_audit.py -k commands  <- FAILED tests/test_audit.py::test_the_commands
 caught    src/breakwater/guard/pii.py|while name in clean:|while False:|tests/test_mcp.py -k odd_refusals  <- 
+caught    src/breakwater/mcp/proxy.py|return Redactor\(\).value\(arguments\)|return arguments|tests/test_mcp.py -k personal  <- FAILED tests/test_mcp.py::test_personal_data_is_redacted_before_it_is_logged
