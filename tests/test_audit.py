@@ -332,7 +332,7 @@ async def test_publishing_does_not_wait_for_a_stuck_database(pool, keys, clones,
     monkeypatch.setattr("breakwater.db.TIMEOUT_SECONDS", 0.5)
     async with pool.acquire() as c, c.transaction():
         await c.execute("LOCK TABLE audit_anchor")
-        with pytest.raises(TimeoutError):
+        with pytest.raises(TimeoutError, match="does not answer"):
             await asyncio.wait_for(anchor.publish(pool, keys[0], clones[0]), 30)
     assert await anchor.publish(pool, keys[0], clones[0]) == []  # it went out before
 
