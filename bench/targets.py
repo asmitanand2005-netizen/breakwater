@@ -61,7 +61,27 @@ def litellm(service: str, admin: str = "", admin_port: int = 4000) -> Target:
     return Target(f"http://{service}:4000", [service], prepare=prepare, after=after, settle_s=10)
 
 
+def breakwater_key(run: Exec) -> str:
+    cli = ["python", "-m", "breakwater.cli", "create-key", "--tenant", "bench"]
+    return run("breakwater", cli).splitlines()[-1]
+
+
+def breakwater_evidence(run: Exec) -> dict[str, Any]:
+    return {
+        "usage_rows": settled_count(run, "select count(*) from usage"),
+        "traces": traces_exported(run, "breakwater"),
+        "overhead_ms_p50_p99": psql(
+            run,
+            "select percentile_cont(array[0.5, 0.99]) within group (order by overhead_ms) from usage",
+        ),
+    }
+
+
 ALL: dict[str, Target] = {
+    "breakwater": Target(
+        "http://breakwater:8000", ["breakwater"], prepare=breakwater_key, after=breakwater_evidence, settle_s=10
+    ),
+    "breakwater-bare": Target("http://breakwater-bare:8000", ["breakwater-bare"], settle_s=10),
     "direct": Target("http://mock:9000"),
     "litellm": litellm("litellm"),
     "litellm-granian": litellm("litellm-granian"),
