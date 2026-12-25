@@ -11,6 +11,11 @@
 - Short runs go to `bench/results/exploratory/`; only 60 s + 300 s x 5 on a clean commit goes to `bench/results/`.
 - No `gh` CLI on this machine, so stages merge locally with `--no-ff` instead of through pull requests.
 - The GitHub token here cannot push workflow files. The CI definition is kept at `deploy/ci/github-actions.yml` until the owner moves it to `.github/workflows/ci.yml`; until then nothing runs in CI.
+- HTTP client is aiohttp: 0.18 ms CPU per request against 3.8 for httpx (`docs/verification/stage3-http-stack.txt`).
+- HTTP server is uvicorn with uvloop and httptools: 0.59 ms CPU per request against 0.75 for Granian, same file. The rounds overlap, so this is a lean, not a proof; one line in `cli.py` changes it.
+- The breaker opens at the tenth failure in the last 20 calls without waiting for the window to fill: ten failures are already half of twenty.
+- Unknown request fields get a 400, because dropping them silently would mislead the caller.
+- An `api_key` table was added to PLAN.md's list; the key check needs somewhere to look.
 
 # Reviewed decisions
 
@@ -79,3 +84,37 @@ Each was put to an independent read-only reviewer who was not told the preferred
 - At 25 rps for 600 s there are 12,000 regular requests but 3,000 streams, so TTFT is still reported at p95.
 - "Not sustained on this machine" is the wording; never "LiteLLM cannot do 50 rps".
 - The verifier's checks for a misconfiguration found none: tracing off, garbage collector settings and features off did not change CPU cost per request beyond noise, and the profile has no single hotspot. LiteLLM's own page also shows its pod serving 200 rps without failures at 651 ms p99 overhead, on faster cores.
+
+## D9. Owner's changes to stage 4 (2026-12-25). These override D1, D5 and D8 where they differ
+- Stages 5 and 6 come before stage 4, which the owner will start.
+- The gateway under test gets 3 physical cores instead of 2 (overrides D1). The other roles must be placed again and recorded.
+- LiteLLM's failure at 50 req/s is diagnosed before any comparison run.
+- If LiteLLM is still unstable, no comparison is published at all (stricter than D8).
+
+## D10. Callers who give up on a hanging provider
+- **Context:** the stage 3 verifier had 120 of 120 requests fail against a hanging provider with a healthy one beside it, because its callers gave up after 2 s and a cancelled call said nothing about health.
+- **Options:** (a) count a cancel after a long wait as a breaker failure (the verifier's first suggestion); (b) feed the wait into the latency score; (c) leave it and tell people to lower `first_byte_timeout`; (d) skip that provider for 30 s for the tenant that gave up, and only for that tenant.
+- **Choice:** (d). (b) was built first and failed its recheck: 180 of 180 requests still timed out, because an unmeasured provider was assumed to be as slow as the hanging one, and one cancelled stream could steer every tenant away for 300 s. The test had hidden this by giving both providers a latency beforehand.
+- **Trade-off:** each tenant pays for one failed request per worker and 30 s before it is moved.
+- **Reviewer's view:** agreed that (a) lets one tenant hurt the others, and called (b) worse. (d) came after that review.
+- **Undo:** `_note_given_up` and `_avoided` in `core/pipeline.py`.
+
+## D13. What one caller may do to the others
+
+From the second stage 3 review (2026-12-25). Decided by the author, put to the next reviewer with the code.
+
+- **Rate limits.** Moving a refused request to another provider does not use the retry budget: the refusing provider did
+  no work, and it is the first try at the next one. The provider is then avoided for 1, 2, 4 ... 30 seconds. Rejected:
+  counting a 429 as a breaker failure, which would close off a sole provider that is only briefly over quota.
+- **Long answers.** Without streaming, a long answer and a hanging provider look the same. `answer_timeout` (120 s) is
+  separate from `first_byte_timeout`, and reaching it affects only that tenant's routing. The cost: a provider that hangs
+  on unary requests only is found by each tenant separately.
+- **Whose fault is it.** After the fourth review: 403s and answer timeouts count against a provider once three tenants met
+  them with no success in between. One tenant alone cannot switch it off, and a dead key is still noticed. Before that they
+  never counted, and a key answering 403 used up the retry budget (42 of 400 requests succeeded in the worst 20 s).
+- **When a stream proves recovery.** Only when it has ended well. Its first chunk was enough for one version, and a
+  provider whose streams died after 10 s kept winning its traffic back. If there is no other provider, a started stream
+  does let requests through, or long streams would keep it closed.
+- **Open requests.** 500 per tenant and worker, and unread streams end after 30 seconds. The connection pool no longer has
+  a limit of its own, since waiting for a free connection looked like a slow provider.
+- **Leaving a stalled stream** counts like leaving before the first byte: only that tenant avoids the provider for a while. Rejected: closing the breaker after three such tenants, as with 403s. People press "stop" on slow but healthy reasoning models, and that would switch a sole provider off.

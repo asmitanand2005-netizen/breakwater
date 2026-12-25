@@ -1,0 +1,153 @@
+syntax = "proto3";
+
+package breakwater.v1;
+
+// The same chat contract as POST /v1/chat/completions. Free-form JSON (tool schemas and arguments)
+// travels as a JSON string: google.protobuf.Struct would turn every integer into a double.
+service GatewayService {
+  rpc CreateChatCompletion(CreateChatCompletionRequest) returns (CreateChatCompletionResponse);
+  rpc StreamChatCompletion(StreamChatCompletionRequest) returns (stream StreamChatCompletionResponse);
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
+}
+
+message CreateChatCompletionRequest {
+  ChatRequest request = 1;
+}
+
+message CreateChatCompletionResponse {
+  ChatCompletion completion = 1;
+}
+
+message StreamChatCompletionRequest {
+  ChatRequest request = 1;
+}
+
+message StreamChatCompletionResponse {
+  ChatChunk chunk = 1;
+}
+
+message ListModelsRequest {}
+
+message ListModelsResponse {
+  repeated Model models = 1;
+}
+
+message Model {
+  string id = 1;
+  int64 created = 2;
+}
+
+message ChatRequest {
+  string model = 1;
+  repeated Message messages = 2;
+  bool include_usage = 3;
+  optional double temperature = 4;
+  optional double top_p = 5;
+  optional int64 max_tokens = 6;
+  optional int64 max_completion_tokens = 7;
+  repeated string stop = 8;
+  optional int64 seed = 9;
+  optional double presence_penalty = 10;
+  optional double frequency_penalty = 11;
+  repeated Tool tools = 12;
+  // "none", "auto" or "required"; or set tool_choice_function to force one function.
+  optional string tool_choice = 13;
+  optional string tool_choice_function = 14;
+  optional bool parallel_tool_calls = 15;
+  ResponseFormat response_format = 16;
+  optional string user = 17;
+}
+
+message Message {
+  string role = 1;
+  oneof content {
+    string text = 2;
+    ContentParts parts = 3;
+  }
+  optional string name = 4;
+  repeated ToolCall tool_calls = 5;
+  optional string tool_call_id = 6;
+}
+
+message ContentParts {
+  repeated ContentPart parts = 1;
+}
+
+message ContentPart {
+  oneof part {
+    string text = 1;
+    ImageUrl image_url = 2;
+  }
+}
+
+message ImageUrl {
+  string url = 1;
+  optional string detail = 2;
+}
+
+message Tool {
+  string name = 1;
+  optional string description = 2;
+  optional string parameters_json = 3;
+  optional bool strict = 4;
+}
+
+message ResponseFormat {
+  string type = 1;
+  optional string schema_name = 2;
+  optional string schema_description = 3;
+  optional string schema_json = 4;
+  optional bool strict = 5;
+}
+
+message ToolCall {
+  string id = 1;
+  string name = 2;
+  string arguments = 3;
+  optional string thought_signature = 4;
+}
+
+message Usage {
+  int64 prompt_tokens = 1;
+  int64 completion_tokens = 2;
+  int64 total_tokens = 3;
+}
+
+message ChatCompletion {
+  string id = 1;
+  int64 created = 2;
+  string model = 3;
+  repeated Choice choices = 4;
+  Usage usage = 5;
+}
+
+message Choice {
+  int32 index = 1;
+  optional string content = 2;
+  repeated ToolCall tool_calls = 3;
+  optional string finish_reason = 4;
+}
+
+message ChatChunk {
+  string id = 1;
+  int64 created = 2;
+  string model = 3;
+  repeated ChunkChoice choices = 4;
+  Usage usage = 5;
+}
+
+message ChunkChoice {
+  int32 index = 1;
+  optional string role = 2;
+  optional string content = 3;
+  repeated ToolCallDelta tool_calls = 4;
+  optional string finish_reason = 5;
+}
+
+message ToolCallDelta {
+  int32 index = 1;
+  optional string id = 2;
+  optional string name = 3;
+  optional string arguments = 4;
+  optional string thought_signature = 5;
+}

@@ -1,0 +1,10 @@
+README quick start, 2a8196b
+
+data: [DONE]
+
+spans of that request in Jaeger:
+  19ae4188 authentication <- 8033eec9 id c05f6a25
+  19ae4188 routing <- 8033eec9 id d06f1868
+  19ae4188 chat mock <- 8033eec9 id d36cc7e5
+  19ae4188 streaming <- 8033eec9 id 31e50e03
+  19ae4188 POST /v1/chat/completions <- root id 8033eec9

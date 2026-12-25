@@ -54,6 +54,29 @@ services:
     image: jaegertracing/jaeger@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
     cpuset: "0-1"
 
+  breakwater:
+    <<: [*gateway, *bench]
+    volumes: ["./breakwater:/cfg:ro"]
+    command: ["sh", "-c", "python -m breakwater.cli migrate && exec python -m breakwater.cli serve"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      jaeger: {condition: service_started}
+    environment:
+      BREAKWATER_CONFIG: /cfg/full.toml
+      DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
+    healthcheck: &bw-probe
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      start_period: 60s
+      start_interval: 1s
+      interval: 1h
+
+  breakwater-bare:
+    <<: [*gateway, *bench]
+    volumes: ["./breakwater:/cfg:ro"]
+    command: ["python", "-m", "breakwater.cli", "serve"]
+    environment: {BREAKWATER_CONFIG: /cfg/bare.toml}
+    healthcheck: *bw-probe
+
   litellm:
     <<: *litellm
     command: ["--config", "/cfg/config.yaml", "--port", "4000", "--num_workers", "4"]

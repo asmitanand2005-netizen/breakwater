@@ -191,6 +191,66 @@ async def respond(
     return resp
 
 
+async def gemini(request: web.Request) -> web.StreamResponse:
+    """Just enough of Gemini's native API to exercise the adapter, with the same faults."""
+    state = request.app[STATE]
+    provider, model, method = (request.match_info[k] for k in ("provider", "model", "method"))
+    body = await request.json()
+    sc = pick(state, provider, model)
+    stream = method == "streamGenerateContent"
+    rec: dict[str, Any] = {
+        "provider": provider, "model": model, "stream": stream, "start": time.time(), "outcome": "running",
+        "auth": request.headers.get("x-goog-api-key", "")[:24], "body": body,
+    }  # fmt: skip
+    state.recent.append(rec)
+    state.counts[f"{provider}.started"] += 1
+    words = content(sc.chunks)
+    text = " ".join(p.get("text", "") for c in body["contents"] for p in c["parts"])
+    counts = {"promptTokenCount": len(text.split()), "candidatesTokenCount": len(words)}
+    counts["totalTokenCount"] = sum(counts.values())
+
+    def event(parts: list[dict[str, Any]], finish: str | None = None) -> dict[str, Any]:
+        cand: dict[str, Any] = {"content": {"role": "model", "parts": parts}, "index": 0}
+        if finish:
+            cand["finishReason"] = finish
+        return {"candidates": [cand], "usageMetadata": counts, "modelVersion": model, "responseId": "mock"}
+
+    call: dict[str, Any] = {
+        "functionCall": {"name": "get_weather", "args": {"city": "Pune"}},
+        "thoughtSignature": "c2ln",
+    }
+    try:
+        if sc.fault in ("hang", "hang_mid"):
+            await asyncio.sleep(3600)
+        if sc.fault in ERRORS:
+            err = {"error": {"code": int(sc.fault), "message": ERRORS[sc.fault][1], "status": "MOCK"}}
+            rec["outcome"] = sc.fault
+            return web.json_response(err, status=int(sc.fault))
+        await asyncio.sleep(sc.delay_ms / 1000)
+        rec["outcome"] = sc.fault
+        if not stream:
+            return web.json_response(event([call] if sc.tool_call else [{"text": "".join(words)}], "STOP"))
+        resp = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+        await resp.prepare(request)
+        parts = [call] if sc.tool_call else [{"text": w} for w in words]
+        for i, part in enumerate(parts):
+            if i == sc.fault_after and sc.fault == "drop":
+                assert request.transport is not None
+                request.transport.abort()
+                return resp
+            data = json.dumps(event([part], "STOP" if i == len(parts) - 1 else None))
+            await resp.write(b"data: " + data.encode() + b"\r\n\r\n")
+            await asyncio.sleep(sc.chunk_ms / 1000)
+        await resp.write_eof()
+        return resp
+    except (asyncio.CancelledError, ConnectionResetError):
+        rec["outcome"] = "client_closed"
+        raise
+    finally:
+        rec["end"] = time.time()
+        state.counts[f"{provider}.{rec['outcome']}"] += 1
+
+
 async def models(request: web.Request) -> web.Response:
     ids = ["mock", *MODEL_SCENARIOS]
     data = [{"id": i, "object": "model", "created": 0, "owned_by": "mock"} for i in ids]
@@ -232,6 +292,7 @@ def make_app() -> web.Application:
     for prefix in ("", "/p/{provider}"):
         app.router.add_post(prefix + "/v1/chat/completions", chat)
         app.router.add_get(prefix + "/v1/models", models)
+    app.router.add_post("/p/{provider}/v1beta/models/{model}:{method}", gemini)
     app.router.add_post("/_mock/scenario", set_scenario)
     app.router.add_get("/_mock/stats", stats)
     app.router.add_post("/_mock/reset", reset)

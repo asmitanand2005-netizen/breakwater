@@ -1,0 +1,60 @@
+# Prices are list prices in dollars per million tokens, read on 2026-12-25 from
+#   https://console.groq.com/docs/models   https://aistudio.google.com/docs/pricing
+#   https://openrouter.ai/api/v1/models
+# Free tiers cost nothing; list prices are what routing compares.
+workers = 4
+cost_weight = 0.5
+
+[tracing]
+endpoint = "http://jaeger:4318"
+sample_ratio = 1.0
+
+[providers.groq]
+kind = "groq"
+base_url = "https://api.groq.com/openai/v1"
+api_key_env = "GROQ_API_KEY"
+
+[providers.openrouter]
+kind = "openrouter"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+
+[providers.gemini]
+kind = "gemini"
+base_url = "https://generativelanguage.googleapis.com/v1beta"
+api_key_env = "GEMINI_API_KEY"
+
+# A fake provider, so the gateway answers something without any key.
+[providers.mock]
+kind = "openai_compatible"
+base_url = "http://mock:9000/v1"
+
+[[models.demo]]
+provider = "mock"
+model = "mock"
+input_price = 0.05
+output_price = 0.08
+
+# The same open model at two hosts, and a comparable Gemini model as the third choice.
+[[models.small]]
+provider = "groq"
+model = "openai/gpt-oss-20b"
+input_price = 0.17
+output_price = 0.36
+lacks = ["vision", "remote_image"]
+rpm = 20
+
+[[models.small]]
+provider = "openrouter"
+model = "openai/gpt-oss-20b"
+input_price = 0.03
+output_price = 0.13
+lacks = ["vision", "remote_image"]
+rpm = 20
+
+[[models.small]]
+provider = "gemini"
+model = "gemini-3.1-flash-lite"
+input_price = 0.25
+output_price = 1.50
+rpm = 8
