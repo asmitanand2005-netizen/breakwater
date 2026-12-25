@@ -89,7 +89,8 @@ def wait_for(port: int) -> None:
 SERVERS = {
     "uvicorn+uvloop+httptools": ["uvicorn", "--loop", "uvloop", "--http", "httptools", "--no-access-log",
                                  "--log-level", "warning"],
-    "granian": ["granian", "--interface", "asgi", "--loop", "uvloop", "--no-access-log", "--log-level", "warning"],
+    "granian": ["granian", "--interface", "asgi", "--loop", "uvloop", "--no-access-log",
+                "--log-level", "warning"],
 }  # fmt: skip
 
 
