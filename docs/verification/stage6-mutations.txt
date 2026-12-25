@@ -1,0 +1,29 @@
+caught    src/breakwater/guard/guard.py|Session\(taint="no session named"\)|Session()|tests/test_guard.py -k without_a_session  <- 1 error in 4.72s
+caught    src/breakwater/guard/guard.py|if session.taint and rules.effect == "write":|if False:|tests/test_guard.py -k web_taints  <- 1 error in 4.72s
+caught    src/breakwater/guard/guard.py|"arguments" in self._cfg.layers and|False and|tests/test_guard.py -k lift_an_argument  <- 1 error in 4.89s
+caught    src/breakwater/guard/guard.py|and rules.returns == "untrusted"|and False|tests/test_guard.py -k web_taints  <- 1 error in 4.93s
+caught    src/breakwater/guard/guard.py|check.rules.returns == "trusted" and|True and|tests/test_guard.py -k web_taints  <- 1 error in 4.97s
+caught    src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and unreadable:|tests/test_guard.py -k poisoned  <- 1 error in 5.04s
+caught    src/breakwater/guard/guard.py|== "trusted" and not suspicious|== "trusted"|tests/test_guard.py -k poisoned  <- 1 error in 5.05s
+caught    src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and suspicious:|tests/test_guard.py -k cannot_read  <- 1 error in 5.11s
+caught    src/breakwater/guard/guard.py|"tool": tool, "args": arguments|"tool": tool|tests/test_guard.py -k one_call_once  <- 1 error in 4.99s
+caught    src/breakwater/guard/session.py|getdel|get|tests/test_guard.py -k one_call_once  <- 1 error in 5.02s
+caught    src/breakwater/guard/guard.py|without_echo\(text, arguments\)|text|tests/test_guard.py -k poisoned  <- 1 error in 5.03s
+caught    src/breakwater/guard/guard.py|if key and first.seen:|if False:|tests/test_guard.py -k placeholders  <- 1 error in 5.06s
+caught    src/breakwater/guard/session.py|f"\{len\(p\)\}:\{p\}"|p|tests/test_guard.py -k "session"  <- no tests ran in 4.66s
+caught    src/breakwater/guard/detector.py|truncation=None||tests/test_guard.py -k detector  <- 2 errors in 5.06s
+caught    src/breakwater/guard/session.py|\(tenant, subject, session\)\)|(tenant, session))|tests/test_guard.py -k other_users  <- 1 error in 5.04s
+caught    src/breakwater/guard/detector.py|if len\(starts\) > MAX_WINDOWS:|if False:|tests/test_guard.py -k detector  <- 2 errors in 5.01s
+caught    src/breakwater/guard/rules.py|and v not in rule.in_set|and False|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule0-good0-bad0]
+caught    src/breakwater/guard/rules.py|not abs\(_number\(v\)\) <= rule.max|_number(v) > rule.max|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule3-good3-bad3]
+caught    src/breakwater/guard/rules.py|not in rule.allowed_domains|in ()|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule1-good1-bad1]
+caught    src/breakwater/guard/rules.py|posixpath.normpath\(v\)|v|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule2-good2-bad2]
+caught    src/breakwater/guard/rules.py|, forbid_unknown_fields=True||tests/test_guard.py -k strict  <- FAILED tests/test_guard.py::test_the_rules_file_is_strict
+caught    src/breakwater/guard/rules.py|<= _SQL_BEFORE_BRACKET|is not None|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule6-good6-bad6]
+caught    src/breakwater/guard/rules.py|and not _SQL_WRITES.search\(body\)||tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule6-good6-bad6]
+caught    src/breakwater/guard/rules.py|return "no provenance rule for this tool"|return None|tests/test_guard.py -k web_taints  <- 1 error in 5.21s
+caught    src/breakwater/guard/rules.py|\(\?!\\.\\w\)"|"|tests/test_guard.py  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/mcp/proxy.py|if policy.rules and not self._guard:|if False:|tests/test_guard.py  <- 12 passed, 2 errors in 5.77s
+caught    src/breakwater/mcp/proxy.py|, RedisError\) as e|) as e|tests/test_guard.py -k no_memory  <- 1 error in 5.81s
+caught    src/breakwater/mcp/proxy.py|raise Withheld from e|return result|tests/test_guard.py -k withholds  <- 1 error in 5.86s
+caught    src/breakwater/cli.py|raise SystemExit\(f"\{r.tool\} has no argument|print(f"{r.tool} has no argument|tests/test_guard.py  <- 12 passed, 2 errors in 3.54s
