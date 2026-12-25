@@ -51,3 +51,9 @@ Each was put to an independent read-only reviewer who was not told the preferred
 - By the D3 rule Granian is used: same highest valid rate, lower p99 at it (329 ms against 471 ms, exploratory).
 - Sanity check: LiteLLM's docs plan for about 100 rps for a four-worker pod limited to 8 vCPUs on c7a, whose vCPUs are full cores. Two hyperthreaded laptop cores holding 50 to 100 is in line, so this does not look like a misconfiguration.
 - At 50 rps five minutes gives 3,000 streams, too few for a p99. TTFT is reported at p95 there.
+
+## D5. The 50 rps baseline is not sustained; what stage 4 does about it
+- **Result:** `bench/results/20261225-163729-2e54a27b-litellm-baseline.json`. Direct 5/5 valid. LiteLLM Granian 3/5: one repeat dropped 12 iterations, one 1,444. Valid repeats added 419 to 705 ms p99, which is also unstable (over 10% apart).
+- **Caveat:** both failed repeats overlap moments when the assistant's session was used (a status question near 16:55, small file edits near 17:40). The idle check after each run saw nothing. LiteLLM ran at 67 to 77% of its four threads, so a short disturbance can start a queue it does not recover from. We cannot tell which it was.
+- **Rule, fixed now, before the next run:** the result stays published. Stage 4 needs a paired run at 50 rps anyway; it runs with no session activity at all. If LiteLLM is again below 5/5, 50 rps is not sustained, and the common rate becomes 25 rps, measured for 600 s so the p99 still has over 10,000 samples.
+- **Not allowed:** rerunning 50 rps until it passes, or quoting an overhead from only the valid repeats as if the rate were sustained.
