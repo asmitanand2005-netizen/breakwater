@@ -4,28 +4,28 @@ source ./env.sh && uv run ruff check && source ./env.sh && uv run ruff format --
 source ./env.sh && uv run mypy
 docker compose -f tests/compose.yaml up -d --wait
 All checks passed!
-92 files already formatted
+93 files already formatted
+ Container breakwater-test-redis-1 Running 
  Container breakwater-test-jaeger-1 Running 
  Container breakwater-test-postgres-1 Running 
- Container breakwater-test-redis-1 Running 
+ Container breakwater-test-postgres-1 Waiting 
  Container breakwater-test-redis-1 Waiting 
  Container breakwater-test-jaeger-1 Waiting 
- Container breakwater-test-postgres-1 Waiting 
+ Container breakwater-test-redis-1 Healthy 
  Container breakwater-test-postgres-1 Healthy 
  Container breakwater-test-jaeger-1 Healthy 
- Container breakwater-test-redis-1 Healthy 
 Success: no issues found in 59 source files
 detector ready: /home/dellwww/breakwater/.tools/detector
 source ./env.sh && uv run pytest -q
 bringing up nodes...
 bringing up nodes...
 
-........................................................................ [ 19%]
-........................................................................ [ 38%]
-........................................................................ [ 58%]
-........................................................................ [ 77%]
-........................................................................ [ 96%]
-............                                                             [100%]
-372 passed in 74.62s (0:01:14)
+........................................................................ [ 18%]
+........................................................................ [ 37%]
+........................................................................ [ 56%]
+........................................................................ [ 75%]
+........................................................................ [ 93%]
+.......................                                                  [100%]
+383 passed in 107.06s (0:01:47)
 make[1]: Leaving directory '/home/dellwww/breakwater/.tools/bench-tree'
 exit 0
