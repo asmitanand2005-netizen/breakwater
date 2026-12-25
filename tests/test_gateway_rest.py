@@ -146,6 +146,13 @@ async def test_total_outage_does_not_multiply_load(two, mock):
     assert counts["a.started"] + counts["b.started"] <= 40
 
 
+async def test_no_retry_once_the_budget_is_spent(two, mock):
+    await mock.set("a", fault="500")
+    two.gateway._budget.balance = 1.5
+    assert [(await ask(two, mock))[0] for _ in range(3)] == [200, 502, 502]
+    assert (await mock.stats())["counts"]["b.started"] == 1
+
+
 async def test_mid_stream_failure_is_reported_not_hidden_or_retried(two, mock):
     await mock.set("a", fault="drop", fault_after=3, delay_ms=0, chunk_ms=5, chunks=10)
     status, body, *_ = await ask(two, mock, stream=True)

@@ -59,4 +59,4 @@ mypy_path = "src"
 
 [[tool.mypy.overrides]]
 module = "breakwater.v1.*"
-ignore_errors = true
+follow_imports = "skip"

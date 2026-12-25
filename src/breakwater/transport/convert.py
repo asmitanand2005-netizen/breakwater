@@ -46,7 +46,8 @@ def _message(p: pb.Message) -> m.Message:
         for c in p.tool_calls
     ]  # fmt: skip
     return m.Message(
-        role=p.role, content=content, name=opt(p, "name"), tool_calls=calls or None,
+        role=p.role,  # type: ignore[arg-type]  # checked in request()
+        content=content, name=opt(p, "name"), tool_calls=calls or None,
         tool_call_id=opt(p, "tool_call_id"),
     )  # fmt: skip
 
