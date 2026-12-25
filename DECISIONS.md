@@ -45,3 +45,9 @@ Each was put to an independent read-only reviewer who was not told the preferred
 - **Rule, fixed before the ladder:** the common rate is the highest rate at which both gateways are valid in the ladder. Also run Breakwater and direct at the highest rate Breakwater alone holds. If any of the 5 repeats is invalid the rate is NOT SUSTAINED: step down one rate and publish the failure.
 - **Trade-off:** a one-minute ladder can miss slow failures, and its p99 is not publishable (too few samples).
 - **Reviewer:** picked (b). Also found that a median over only the valid repeats flatters a system that sometimes fails; the table now prints NOT SUSTAINED.
+
+## D3 and D4, outcome of the sweep (2026-12-25)
+- `bench/results/exploratory/*-litellm-variants.json`: on 4 threads, classic and Granian hold 50 rps; no variant holds 100 (gateway CPUs at 98%, requests dropped). The PgBouncer `gateway` variant does not hold 50 either.
+- By the D3 rule Granian is used: same highest valid rate, lower p99 at it (329 ms against 471 ms, exploratory).
+- Sanity check: LiteLLM's docs plan for about 100 rps for a four-worker pod limited to 8 vCPUs on c7a, whose vCPUs are full cores. Two hyperthreaded laptop cores holding 50 to 100 is in line, so this does not look like a misconfiguration.
+- At 50 rps five minutes gives 3,000 streams, too few for a p99. TTFT is reported at p95 there.

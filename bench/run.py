@@ -249,7 +249,7 @@ def summarise(runs: list[dict[str, Any]], planned: int) -> list[dict[str, Any]]:
             }  # fmt: skip
             pairs = [r for r in mine if r["valid"] and direct.get(r["repeat"], {}).get("valid")]
             for metric, get in METRICS.items():
-                for p in ("p(50)", "p(99)"):
+                for p in ("p(50)", "p(95)", "p(99)"):
                     vals = [get(r, p) for r in mine if r["valid"]]
                     if vals:
                         row[f"{metric}_{p}_ms"] = spread(vals)
@@ -287,7 +287,8 @@ def table(rows: list[dict[str, Any]]) -> str:
     cols = {
         "regular p99": "regular_p(99)_ms", "added p99": "regular_added_p(99)_ms",
         "added p50": "regular_added_p(50)_ms",
-        "TTFT p99": "stream_ttft_p(99)_ms", "added TTFT p99": "stream_ttft_added_p(99)_ms",
+        "TTFT p95": "stream_ttft_p(95)_ms", "added TTFT p95": "stream_ttft_added_p(95)_ms",
+        "added TTFT p99": "stream_ttft_added_p(99)_ms",
     }  # fmt: skip
     head = ["rps", "target", "valid runs", *cols]
     lines = ["| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]

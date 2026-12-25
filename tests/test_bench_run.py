@@ -18,7 +18,7 @@ from bench.run import (
 
 
 def run(target="direct", repeat=0, p99=200.0, dropped=0, failed=0, stream_failed=0, valid=True):
-    q = {"count": 12000, "p(50)": p99 - 1, "p(99)": p99}
+    q = {"count": 12000, "p(50)": p99 - 1, "p(95)": p99 - 0.5, "p(99)": p99}
     return {
         "target": target,
         "rate": 200,
@@ -79,8 +79,11 @@ def test_one_busy_core_is_noticed():
 
 def test_too_few_samples_are_marked():
     few = run()
-    few["stream"]["ttft_ms"] = {"count": 3000, "p(50)": 1, "p(99)": 2}
+    few["stream"]["ttft_ms"] = {"count": 3000, "p(50)": 1, "p(95)": 1.5, "p(99)": 2}
     line = table(summarise([few], 1)).splitlines()[2]
+    assert line.count("†") == 0  # p95 needs fewer samples
+    gw = json.loads(json.dumps(few)) | {"target": "gw"}
+    line = table(summarise([few, gw], 1)).splitlines()[3]
     assert line.count("†") == 1
 
 
