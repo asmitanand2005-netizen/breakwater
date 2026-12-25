@@ -73,7 +73,6 @@ src/breakwater/routing/breaker.py|if self._epoch == self._breaker._epoch:\n     
 src/breakwater/core/pipeline.py|refused and dep.name not in attempted|refused|tests/test_pressure.py -k going_back
 src/breakwater/core/pipeline.py|or pick\(attempted . broken\) or|or|tests/test_pressure.py -k just_failed
 src/breakwater/core/pipeline.py|pick\(attempted . broken\) is None:|dep.name == "a/mock":|tests/test_pressure.py -k just_failed
-src/breakwater/core/pipeline.py|or pick\(broken\) or|or|tests/test_gateway_rest.py tests/test_pressure.py
 src/breakwater/core/pipeline.py|<= time.monotonic\(\):\n            self._avoid_for|<= 0:\n            self._avoid_for|tests/test_pressure.py -k "finds_out or stalled"
 src/breakwater/core/pipeline.py|self._gw.answered\(self._call.tenant, self._dep\)|pass|tests/test_pressure.py -k ended_ends
 src/breakwater/core/pipeline.py|AVOID_SECONDS = 30.0|AVOID_SECONDS = 300.0|tests/test_pressure.py -k stalled

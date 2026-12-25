@@ -262,7 +262,7 @@ class Gateway:
                     deployments, needs, tokens_in, req.output_limit, self._weight, now, skip, last_resort  # noqa: B023
                 )  # fmt: skip
                 # Best: neither avoided nor tried. Then avoided ones, then those that just failed.
-                dep = pick(tried | broken) or pick(attempted | broken) or pick(broken) or pick(broken, True)
+                dep = pick(tried | broken) or pick(attempted | broken) or pick(broken, True)
                 span.set_attribute("breakwater.attempt", attempt + 1)
                 if dep:
                     span.set_attribute("breakwater.deployment", dep.name)
