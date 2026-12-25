@@ -10,14 +10,14 @@ caught    src/breakwater/providers/gemini.py|and not p.thought||tests/test_provi
 caught    src/breakwater/authz/keys.py| AND revoked_at IS NULL||tests/test_storage_and_tracing.py -k keys  <- FAILED tests/test_storage_and_tracing.py::test_keys
 caught    src/breakwater/transport/convert.py|tool_choice=choice, |tool_choice=None, |tests/test_parity.py -k tool  <- FAILED tests/test_parity.py::test_requests[tools-unary]
 caught    src/breakwater/core/pipeline.py|tracer.start_as_current_span\("routing", root\)|tracer.start_as_current_span("routing", trace.set_span_in_context(trace.INVALID_SPAN))|tests/test_storage_and_tracing.py -k trace  <- FAILED
-caught    src/breakwater/providers/base.py|if size > MAX_REPLY:|if False:|tests/test_providers.py -k oversized  <- FAILED tests/test_providers.py::test_oversized_replies_are_cut_off
 caught    src/breakwater/providers/base.py|if len\(rest\) > MAX_EVENT:|if False:|tests/test_providers.py -k oversized  <- FAILED tests/test_providers.py::test_oversized_replies_are_cut_off
+caught    src/breakwater/providers/base.py|if size > MAX_REPLY:|if False:|tests/test_providers.py -k oversized  <- FAILED tests/test_providers.py::test_oversized_replies_are_cut_off
 caught    src/breakwater/telemetry/usage.py|return await self._one_by_one\(db, len\(rows\)\)|raise|tests/test_storage_and_tracing.py -k bad_usage  <- FAILED tests/test_storage_and_tracing.py::test_one_bad_usage_row_costs_only_itse
 caught    src/breakwater/telemetry/usage.py|rows = self._rows\[:\]|rows, self._rows = self._rows, []|tests/test_storage_and_tracing.py -k flush  <- FAILED tests/test_storage_and_tracing.py::test_rows_survive_a_failed_flush
 caught    src/breakwater/providers/base.py|math.isfinite\(seconds\)|True|tests/test_providers.py -k retry_after  <- FAILED tests/test_providers.py::test_retry_after_formats
-SURVIVED  src/breakwater/core/pipeline.py|until = time.monotonic\(\) \+ wait|until = 0|tests/test_gateway_rest.py -k short_retry
+caught    src/breakwater/core/pipeline.py|asyncio.sleep\(wait \+ 0.002\)|asyncio.sleep(wait - 0.002)|tests/test_gateway_rest.py -k short_retry  <- FAILED tests/test_gateway_rest.py::test_a_short_retry_after_is_really_waited_out
+caught    src/breakwater/core/pipeline.py|if waited >= GAVE_UP_AFTER:|if False:|tests/test_gateway_rest.py -k hanging  <- FAILED tests/test_gateway_rest.py::test_a_tenant_that_gave_up_on_a_hanging_provider_goes_elsewhere[True-0.5]
 caught    src/breakwater/core/pipeline.py|self._avoid.get\(\(tenant, d.name\), 0\) > now|self._avoid|tests/test_gateway_rest.py -k hanging  <- FAILED tests/test_gateway_rest.py::test_a_tenant_that_gave_up_on_a_hanging_provider_goe
-caught    src/breakwater/core/pipeline.py|if waited >= GAVE_UP_AFTER:|if False:|tests/test_gateway_rest.py -k hanging  <- FAILED tests/test_gateway_rest.py::test_a_tenant_that_gave_up_on_a_hanging_provider_goes_elsewhere[False-0.5
 caught    src/breakwater/transport/rest.py|except RecursionError as e:|except ZeroDivisionError as e:|tests/test_gateway_rest.py -k nested  <- FAILED tests/test_gateway_rest.py::test_deeply_nested_body_is_a_400
 caught    src/breakwater/telemetry/usage.py|while self._rows and len\(self._rows\) != left:|while False:|tests/test_storage_and_tracing.py -k closing  <- FAILED tests/test_storage_and_tracing.py::test_closing_during_a_flush_loses_
 caught    src/breakwater/core/pipeline.py|if attempt \+ 1 == retry.MAX_ATTEMPTS:|if False:|tests/test_gateway_rest.py -k sole  <- FAILED tests/test_gateway_rest.py::test_sole_provider_rate_limited_waits_or_reports
