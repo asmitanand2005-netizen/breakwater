@@ -6,13 +6,14 @@ was already published, as long as they do not also control that repository and i
 
 import asyncio
 import base64
-import json
 import logging
+import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 import asyncpg
+import msgspec
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
@@ -75,9 +76,45 @@ def new_key_pair() -> tuple[bytes, bytes]:
     return private, public
 
 
-def read_anchors(clone: str | Path) -> list[Anchor]:
-    path = Path(clone) / FILE
-    return [Anchor(**json.loads(line)) for line in path.read_text().splitlines()] if path.exists() else []
+def read_anchors(clone: str | Path, key: Ed25519PublicKey) -> tuple[list[Anchor], int]:
+    """Every head ever committed that this key signed, and how many other lines there were.
+
+    From the history, not from the file: anybody allowed to push can remove lines with an ordinary commit.
+    Lines without a good signature prove nothing, and must not stop those who have one from being read.
+    """
+    if not Path(clone).is_dir():
+        return [], 0
+    if _git(clone, "rev-parse", "--is-shallow-repository").strip() == "true":
+        raise ValueError(f"{clone} holds only a part of the history. Run: git fetch --unshallow")
+    if not _git(clone, "for-each-ref", "refs/heads", "refs/remotes").strip():
+        return [], 0  # nothing was ever committed
+    log_ = _git(
+        clone, "log", "--format=", "-p", "-U0", "-m", "--full-history", "--reverse", "--text", "--no-color",
+        "--no-ext-diff", "--no-textconv", "--no-renames", "HEAD", "--", FILE,
+    )  # fmt: skip
+    found: dict[Anchor, None] = {}
+    others = 0
+    for line in log_.split("\n"):
+        if not line.startswith("+") or line.startswith("+++ "):
+            continue
+        try:
+            a = msgspec.json.decode(line[1:], type=Anchor)
+        except msgspec.DecodeError:
+            others += 1
+            continue
+        if a not in found:  # a merge shows its lines once per parent
+            if a.check(key):
+                found[a] = None
+            else:
+                others += 1
+    return list(found), others
+
+
+def _git(clone: str | Path, *args: str) -> str:
+    p = subprocess.run(["git", "-C", str(clone), *args], capture_output=True)
+    if p.returncode:
+        raise ValueError(f"cannot read {clone}: {p.stderr.decode(errors='replace').strip()}")
+    return p.stdout.decode(errors="replace")
 
 
 async def git(clone: Path, *args: str) -> str:
@@ -99,13 +136,6 @@ async def git(clone: Path, *args: str) -> str:
     return out.decode()
 
 
-async def _commit_and_push(clone: Path, message: str) -> None:
-    await git(clone, "add", FILE)
-    if (await git(clone, "status", "--porcelain", "--untracked-files=no")).strip():
-        await git(clone, "commit", "--quiet", "-m", message)
-    await git(clone, "push", "--quiet", "origin", "HEAD")
-
-
 async def publish(pool: asyncpg.Pool, key: Ed25519PrivateKey, clone: str | Path) -> list[Anchor]:
     """Sign every chain that moved since its last anchor, commit, push, record it. Returns the new ones.
 
@@ -113,15 +143,26 @@ async def publish(pool: asyncpg.Pool, key: Ed25519PrivateKey, clone: str | Path)
     database could otherwise claim that everything is published already.
     """
     clone = Path(clone)
+    # An interrupted round may have left half a line. What was not committed is signed again below.
+    if await git(clone, "ls-files", FILE):
+        await git(clone, "checkout", "HEAD", "--", FILE)
+    else:
+        (clone / FILE).unlink(missing_ok=True)
     if (await git(clone, "ls-remote", "origin")).strip():  # nothing to pull before the first anchor
-        await git(clone, "pull", "--ff-only", "--quiet")
-    if (clone / FILE).exists():  # first finish what an earlier, interrupted round left behind
-        await _commit_and_push(clone, "Anchors from an interrupted round")
+        await git(clone, "fetch", "--quiet", "origin")
+        try:
+            # What could not be pushed earlier goes on top of what others pushed since. If somebody
+            # rewrote the public history, this also puts back what they took out.
+            await git(clone, "rebase", "--quiet", "--no-fork-point", "@{upstream}")
+        except RuntimeError:
+            await git(clone, "rebase", "--abort")
+            raise
+    published, others = await asyncio.to_thread(read_anchors, clone, key.public_key())
+    if others:
+        log.warning("%s has %d lines that this key did not sign", clone, others)
     last: dict[str, Anchor] = {}
-    for old in read_anchors(clone):
-        if old.check(key.public_key()) and (
-            old.chain not in last or old.sequence >= last[old.chain].sequence
-        ):
+    for old in published:
+        if old.chain not in last or old.sequence >= last[old.chain].sequence:
             last[old.chain] = old
     heads = await pool.fetch("SELECT chain_id, sequence, head_hash FROM audit_head ORDER BY chain_id")
     anchors = []
@@ -131,11 +172,15 @@ async def publish(pool: asyncpg.Pool, key: Ed25519PrivateKey, clone: str | Path)
             log.error("chain %s got shorter than its published head: run audit verify", h["chain_id"])
         elif before is None or (before.sequence, before.head) != (h["sequence"], head):
             anchors.append(sign(key, h["chain_id"], h["sequence"], head))
+    if anchors:
+        with (clone / FILE).open("a") as f:
+            f.writelines(canonical_json(vars(a)) + "\n" for a in anchors)
+        await git(clone, "add", FILE)
+        await git(clone, "commit", "--quiet", "-m", f"Anchor {len(anchors)} chain(s)", "--", FILE)
+    if anchors or published:
+        await git(clone, "push", "--quiet", "origin", "HEAD")  # also what an earlier round could not push
     if not anchors:
         return []
-    with (clone / FILE).open("a") as f:
-        f.writelines(canonical_json(vars(a)) + "\n" for a in anchors)
-    await _commit_and_push(clone, f"Anchor {len(anchors)} chain(s)")
     commit = (await git(clone, "rev-parse", "HEAD")).strip()
     where = (await git(clone, "remote", "get-url", "origin")).strip()
     await pool.executemany(

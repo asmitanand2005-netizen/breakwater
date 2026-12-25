@@ -22,7 +22,7 @@ src/breakwater/audit/verify.py|if expected\[sequence\] != row\["row_hash"\].hex\
 src/breakwater/audit/verify.py|if missing := \[s for s in expected if s > sequence\]:|if missing := []:|tests/test_audit.py
 src/breakwater/audit/verify.py|if key is None or not a.check\(key\):|if False:|tests/test_audit.py
 src/breakwater/guard/pii.py|if not valid\(value\):|if False:|tests/test_pii.py
-src/breakwater/mcp/upstream.py|            self._client = None\n            self._ready.clear\(\)\n            self._broken.set|            self._broken.set|tests/test_mcp.py -k crash
+src/breakwater/mcp/upstream.py|        self._client = None\n        self._ready.clear\(\)\n        self._broken.set|        self._broken.set|tests/test_mcp.py -k crash
 src/breakwater/mcp/upstream.py|if self._crashed_too_often\(tenant\):|if False:|tests/test_mcp.py -k off_for_all
 src/breakwater/mcp/upstream.py|                    self.gave_up = False|                    pass|tests/test_mcp.py -k tried_again
 src/breakwater/mcp/launcher.py|            os.killpg\(0, signal.SIGKILL\)\n        except|            return 1\n        except|tests/test_mcp.py -k lives_on
@@ -31,6 +31,20 @@ src/breakwater/mcp/proxy.py|if len\(text\) <= MAX_LOGGED:|if True:|tests/test_mc
 src/breakwater/mcp/proxy.py|if "\\0" in name:|if False:|tests/test_mcp.py -k odd_refusals
 src/breakwater/guard/pii.py|\(\?<!\[\\w-\]\)eyJ|\\beyJ|tests/test_pii.py -k quick
 src/breakwater/guard/pii.py|while name in clean:|while False:|tests/test_mcp.py -k odd_refusals
-src/breakwater/audit/anchor.py|if old.check\(key.public_key\(\)\) and |if |tests/test_audit.py -k talk
+src/breakwater/audit/anchor.py|if a.check\(key\):|if True:|tests/test_audit.py -k talk
 src/breakwater/audit/verify.py|report.waiting_minutes = |_ = |tests/test_audit.py -k waiting
-src/breakwater/cli.py|if a.clone and not anchors:|if False:|tests/test_audit.py -k commands
+src/breakwater/cli.py|if not anchors:|if False:|tests/test_audit.py -k commands
+src/breakwater/audit/verify.py|if waiting_since and publishing:|if waiting_since and expected:|tests/test_audit.py -k never_got
+src/breakwater/audit/verify.py|if waiting_since and publishing:|if waiting_since:|tests/test_audit.py -k never_got
+src/breakwater/audit/verify.py|report.anchored, waiting_since = sequence, None|report.anchored = sequence|tests/test_audit.py -k "never_got or waiting"
+src/breakwater/audit/anchor.py|"--text", |"--no-patch",|tests/test_audit.py -k ordinary_push
+src/breakwater/audit/anchor.py|== "true":|== "":|tests/test_audit.py -k ordinary_push
+src/breakwater/audit/anchor.py|await git\(clone, "checkout", "HEAD", "--", FILE\)|pass|tests/test_audit.py -k failed_push
+src/breakwater/audit/anchor.py|"rebase", "--quiet", "--no-fork-point", "@\{upstream\}"|"merge", "--ff-only", "@{upstream}"|tests/test_audit.py -k other_peoples
+src/breakwater/cli.py|if r.waiting_minutes > 10:|if False:|tests/test_audit.py -k commands
+src/breakwater/cli.py|if at and \(len\(seen\)|if seen and (len(seen)|tests/test_mcp.py -k looked_at
+src/breakwater/cli.py|not tool_hash\(tools\[n\]\).hex\(\).startswith\(seen\)|False|tests/test_mcp.py -k looked_at
+src/breakwater/mcp/upstream.py|if r\[0\] is not client\}|}|tests/test_mcp.py -k hide_a_crash
+src/breakwater/mcp/upstream.py|left = True  # hanging|left = False  # hanging|tests/test_mcp.py -k hide_a_crash
+src/breakwater/mcp/proxy.py|read_body\(receive, MAX_BODY\)|read_body(receive)|tests/test_mcp.py -k cannot_be_logged
+src/breakwater/mcp/upstream.py|                ended\(\)|                pass|tests/test_mcp.py -k without_waiting

@@ -4,17 +4,23 @@ A call that fails is never repeated here: the tool may already have had its effe
 """
 
 import asyncio
+import itertools
 import logging
+import math
 import os
 import sys
 import time
 from collections import OrderedDict, deque
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import anyio
 import httpx2
 from mcp import Client, ConnectionClosedError, MCPError, RequestTimeoutError, StdioServerParameters
+from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
 from mcp_types import CallToolResult, Tool
 
@@ -44,6 +50,25 @@ class _Listing:
     good_until: float = 0.0
 
 
+@asynccontextmanager
+async def _child(params: StdioServerParameters, ended: Callable[[], None]) -> AsyncGenerator[Any]:
+    """The SDK's connection to a child process, which also tells at once when the child is gone. The SDK
+    itself only says so to the next request."""
+    async with stdio_client(params) as (read, write), anyio.create_task_group() as tasks:
+        put, get = anyio.create_memory_object_stream[Any](0)
+
+        async def relay() -> None:
+            async with put:
+                async for message in read:
+                    await put.send(message)
+                ended()
+
+        tasks.start_soon(relay)
+        async with get:
+            yield get, write
+        tasks.cancel_scope.cancel()
+
+
 class Upstream:
     def __init__(self, name: str, cfg: McpServerConfig) -> None:
         self.name, self._cfg = name, cfg
@@ -53,6 +78,9 @@ class Upstream:
         self._restarts: deque[float] = deque()
         self.gave_up = False  # until the oldest restart is restart_window ago
         self._crashes: dict[str, deque[float]] = {}  # per tenant
+        # Calls the server may be working on: connection, tenant, and until when for those nobody waits for.
+        self._running: dict[int, tuple[Client, str, float]] = {}
+        self._numbers = itertools.count()
         self._listings: OrderedDict[str | None, _Listing] = OrderedDict()  # None: shared by every user
         self._listing_locks: dict[str, asyncio.Lock] = {}
 
@@ -72,12 +100,17 @@ class Upstream:
                 headers["Authorization"] = f"Bearer {os.environ[c.credential_env]}"
             http = httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(c.timeout, connect=10))
             return streamable_http_client(c.url, http_client=http, keep_open_on_network_error=True)
-        return StdioServerParameters(
+        child = StdioServerParameters(
             command=sys.executable,
             args=["-I", "-S", LAUNCHER, str(c.memory_mb), *c.command],
             env={k: os.environ[k] for k in c.env},
             cwd=c.cwd,
         )
+        return _child(child, self._ended)
+
+    def _ended(self) -> None:
+        if self._client:
+            self._drop(self._client)
 
     async def _supervise(self) -> None:
         delay = 0.5
@@ -114,11 +147,19 @@ class Upstream:
             await asyncio.sleep(delay)
 
     def _drop(self, client: Client) -> None:
-        """Take a dead connection out of use at once, so no later call can pick it up."""
-        if client is self._client:
-            self._client = None
-            self._ready.clear()
-            self._broken.set()
+        """Take a dead connection out of use at once, so no later call can pick it up. Counts as one crash
+        for every tenant with a call on it, however many calls that tenant had."""
+        if client is not self._client:
+            return
+        self._client = None
+        self._ready.clear()
+        self._broken.set()
+        now = time.monotonic()
+        tenants = {t for c, t, until in self._running.values() if c is client and until > now}
+        self._running = {n: r for n, r in self._running.items() if r[0] is not client}
+        if self._cfg.command:
+            for tenant in tenants:
+                self._crashes.setdefault(tenant, deque()).append(now)
 
     async def _connected(self) -> Client:
         if self.gave_up:
@@ -186,16 +227,26 @@ class Upstream:
                 f"{self.name} went down during {TENANT_CRASHES} of your calls and refuses more for now"
             )
         client = await self._connected()
+        number = next(self._numbers)
+        self._running[number] = (client, tenant, math.inf)
+        left = False
         try:
             return await client.call_tool(tool, arguments, read_timeout_seconds=self._cfg.timeout)
+        except asyncio.CancelledError:
+            left = True  # hanging up does not stop the tool
+            raise
         except ConnectionClosedError as e:
             self._drop(client)
-            self._note_crash(tenant)
             raise OutcomeUnknown(f"{self.name} closed the connection during the call") from e
         except RequestTimeoutError as e:
-            if await self._restart_if_stuck(client):
-                self._note_crash(tenant)
+            left = True
+            await self._restart_if_stuck(client)
             raise OutcomeUnknown(f"{self.name} did not answer within {self._cfg.timeout:g} s") from e
+        finally:
+            if self._running.pop(number, None) and left:
+                now = time.monotonic()
+                self._running = {n: r for n, r in self._running.items() if r[2] > now}
+                self._running[number] = (client, tenant, now + self._cfg.timeout)
 
     def _crashed_too_often(self, tenant: str) -> bool:
         """All tenants share the process, so one that keeps crashing it must be stopped before the restart cap
@@ -207,16 +258,10 @@ class Upstream:
             self._crashes.pop(tenant, None)
         return bool(crashes) and len(crashes or ()) >= TENANT_CRASHES
 
-    def _note_crash(self, tenant: str) -> None:
-        if self._cfg.command:
-            self._crashes.setdefault(tenant, deque()).append(time.monotonic())
-
-    async def _restart_if_stuck(self, client: Client) -> bool:
+    async def _restart_if_stuck(self, client: Client) -> None:
         """One slow tool is no reason to kill the calls beside it. A server that answers nothing is."""
         try:
             async with asyncio.timeout(PING_TIMEOUT):
                 await client.list_tools()
-            return False
         except Exception:
             self._drop(client)
-            return True

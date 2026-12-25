@@ -12,18 +12,18 @@ All checks passed!
  Container breakwater-test-redis-1 Waiting 
  Container breakwater-test-jaeger-1 Waiting 
 Success: no issues found in 55 source files
- Container breakwater-test-postgres-1 Healthy 
  Container breakwater-test-redis-1 Healthy 
+ Container breakwater-test-postgres-1 Healthy 
  Container breakwater-test-jaeger-1 Healthy 
 source ./env.sh && uv run pytest -q
 bringing up nodes...
 bringing up nodes...
 
-........................................................................ [ 23%]
-........................................................................ [ 47%]
-........................................................................ [ 71%]
-........................................................................ [ 95%]
-..............                                                           [100%]
-302 passed in 43.76s
+........................................................................ [ 22%]
+........................................................................ [ 44%]
+........................................................................ [ 66%]
+........................................................................ [ 88%]
+.....................................                                    [100%]
+325 passed in 55.35s
 make[1]: Leaving directory '/home/dellwww/breakwater/.tools/bench-tree'
 exit 0

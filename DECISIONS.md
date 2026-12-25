@@ -138,8 +138,9 @@ From the second stage 3 review (2026-12-25). Decided by the author, put to the n
   does let requests through, or long streams would keep it closed.
 - **Open requests.** 500 per tenant and worker, and unread streams end after 30 seconds. The connection pool no longer has
   a limit of its own, since waiting for a free connection looked like a slow provider.
+- **Leaving a stalled stream** counts like leaving before the first byte: only that tenant avoids the provider for a while. Rejected: closing the breaker after three such tenants, as with 403s. People press "stop" on slow but healthy reasoning models, and that would switch a sole provider off.
 
 ## D14. After the stage 5 review
-- **A tenant that crashes a shared server** is refused by it after 3 crashes in `restart_window`; the server itself is tried again after the window instead of staying off for good. Rejected: one process per tenant, which multiplies memory by the number of tenants, and blocking only the one tool, since a tenant may have several that crash.
-- **Where the publisher reads what is published:** from signed lines in the repository, never from the database, which is what the log is meant to protect against. The `audit_anchor` table is only a convenience.
+- **A tenant that crashes a shared server** is refused by it after 3 crashes in `restart_window`; one crash counts once per tenant with a call running, including calls whose caller hung up; the server itself is tried again after the window instead of staying off for good. Rejected: one process per tenant, which multiplies memory by the number of tenants, and blocking only the one tool, since a tenant may have several that crash.
+- **Where the publisher reads what is published:** from signed lines in the repository, never from the database, which is what the log is meant to protect against. The `audit_anchor` table is only a convenience. Both the publisher and `verify` read the whole Git history: lines can be removed by an ordinary commit. Lines without a good signature are ignored with a warning instead of failing, or anybody who may push could stop anchoring and verification for good.
 - **What cannot be logged is not accepted:** NaN, numbers out of range, nesting over 100 levels, and lone surrogates get a 400 before any decision.

@@ -56,23 +56,26 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
 - That holds under steady load. In a sudden burst many requests reach the failing provider before its breaker can
   open, and the retry limit then refuses to double the load. Measured with one of two providers answering 500 after
   200 ms and 4 workers: 99.2% success at 200 requests a second, 98.5% at 400, and 25% for 400 requests at the same instant.
-  Failures that take longer to arrive cost more: with 500s after 5 s at 50 requests a second, 90% succeeded.
+  Failures that take longer to arrive cost more: with 500s after 5 s at 50 requests a second, 87% succeeded over 30 s.
 - A provider that hangs costs each streaming caller up to `first_byte_timeout` (30 s by default), counted from the request
   to the first real event. Without streaming nothing arrives before the whole answer, so the limit there is `answer_timeout`
-  (120 s): raise it if you expect longer answers. If your callers give up sooner, set both below their timeout.
+  (120 s): raise it if you expect longer answers. `idle_timeout` (30 s) limits the
+  pause between two events of a stream. If your callers give up sooner, set all three below their timeout.
 - An answer that hits `answer_timeout` may just be long, and a 403 can mean that one prompt was flagged. Either sends that
   tenant's next requests to the other providers first for 30 seconds. It counts against the provider for everybody only
   when three tenants have met it without a success in between.
 - A slow start of a stream always counts against the provider. If your prompts can take longer than `first_byte_timeout`
-  to start, raise it: ten such streams of one tenant switch the provider off for all.
+  to start, raise it: ten such streams of one tenant switch the provider off for all. So do ten requests that make a
+  provider answer 500.
 - While a provider is being probed, a stream counts as a success only when it has ended well. If there is no other
   provider, requests are let through as soon as a stream has started.
-- When a caller gives up after a second or more without a first byte, its tenant's next requests try
+- When a caller gives up after a second or more of silence, before the first byte or in the middle of a stream, its tenant's next requests try
   the other providers first for 30 seconds. Other tenants are not affected: otherwise one could switch a provider off for all.
 - A 429 is not a failure. That provider is skipped until its `Retry-After` has passed, and avoided for 1 to 30 seconds
-  while it keeps refusing if another one can take over. Such a move does not use up the retry limit.
+  while it keeps refusing if another one can take over. Such a move does not use up the retry limit,
+  and neither does one after a refused key or an unknown model (401 to 404): the provider did no work.
 - A tenant may have `tenant_concurrency` requests open per worker (500 by default), then gets a 429. A client that stops
-  reading its stream is dropped after 30 seconds.
+  reading its stream is dropped after 30 seconds. Its connection itself stays open until the client closes it.
 
 ## MCP gateway
 
@@ -112,9 +115,10 @@ leases they hold (5 seconds at most) and then refuse.
 **What the audit log proves.** Changing, removing or reordering rows breaks the chain. Someone with full database
 access can rebuild the whole chain with valid hashes, so the head is signed and pushed to a separate repository every
 five minutes. Rewriting anything older than the last published head is detected,
-and `verify` warns if rows have waited more than ten minutes for one. **The newest rows, up to five
+and `verify` warns if rows have waited more than ten minutes for one, going by the times in the log itself, which whoever
+can rewrite unprotected rows can also change. **The newest rows, up to five
 minutes of them, are not protected yet.** Verify from your own clone: whoever holds the signing key and can force-push
-the repository could replace both.
+the repository could replace both. `verify` reads all heads ever committed, so removing lines later hides nothing.
 
 ## Limitations
 
@@ -122,9 +126,11 @@ the repository could replace both.
 - Their memory limit is checked twice a second, so a sudden allocation can overshoot it. They run as the gateway's user,
   without a sandbox: only run servers you would run yourself.
 - All tenants share one process per server and worker. A tenant whose calls take it down 3 times in 10 minutes
-  (`restart_window`) is refused for the rest of that time, and so is anyone whose calls were cut off each of those times.
+  (`restart_window`) is refused for the rest of that time, and so is anyone who had a call running each of those times, or left one
+  behind less than `timeout` ago.
   After more than `max_restarts` the server stays off for everyone until the window has passed.
 - A server that starts a process in a session of its own escapes the memory limit and the clean-up.
+- An MCP request may be 2 MB at most.
 - The log keeps the caller's name (`sub`) as it is in the token, and only a fingerprint of arguments over 32 KB.
 - MCP resources, prompts, and tools that ask the user something midway are not passed through. Only tools are.
 - Redaction before logging finds emails, cards, Aadhaar, PAN, phone numbers with a country code, and common key formats.

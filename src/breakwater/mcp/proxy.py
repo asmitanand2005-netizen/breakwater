@@ -46,6 +46,7 @@ tracer = trace.get_tracer("breakwater")
 CALLER = "breakwater.caller"
 MAX_LOGGED = 32_768  # characters of arguments
 MAX_DEPTH = 100
+MAX_BODY = 2 * 2**20  # it is checked in one go, and the other callers of this worker wait meanwhile
 INVALID_REQUEST, INTERNAL, REFUSED, LIMITED, UPSTREAM = -32600, -32603, -32001, -32002, -32003
 
 
@@ -139,7 +140,7 @@ class McpApp:
             return await _rpc_error(send, 429, None, LIMITED, "rate limit reached", retry)
         if scope["method"] == "POST":
             try:
-                body = await read_body(receive)
+                body = await read_body(receive, MAX_BODY)
                 named = _called_tool(body)
             except ClientGone:
                 return

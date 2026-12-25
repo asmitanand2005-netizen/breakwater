@@ -5,6 +5,7 @@ description = "LLM and MCP gateway"
 requires-python = "==3.12.*"
 dependencies = [
   "aiohttp",
+  "anyio>=4.16.0",
   "asyncpg",
   "cryptography",
   "grpcio",

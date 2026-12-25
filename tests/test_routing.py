@@ -101,9 +101,9 @@ def test_a_started_stream_lets_others_through_only_as_a_last_resort(clock):
     assert b.state is State.HALF_OPEN
     streams[0].fail()  # it started well and broke off
     assert b.state is State.OPEN and not b.passable()
-    extra.started()  # from before
     clock.now += 31
     assert b.available()
+    extra.started()  # from before
     for _ in range(3):
         b.acquire()
     assert not b.passable()  # what an earlier phase saw does not count now
