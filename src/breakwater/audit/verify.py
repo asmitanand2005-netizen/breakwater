@@ -69,6 +69,8 @@ async def verify_chain(
             try:
                 event = json.loads(row["event"])
                 time = datetime.fromisoformat(event["time"])
+                if time.tzinfo is None:
+                    raise ValueError("no time zone")
                 kind = event.get("type")
                 call_id = str(event["call_id"]) if kind in ("intent", "result") else ""
             except (ValueError, TypeError, KeyError, AttributeError, RecursionError):

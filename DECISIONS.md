@@ -138,6 +138,7 @@ From the second stage 3 review (2026-12-25). Decided by the author, put to the n
   does let requests through, or long streams would keep it closed.
 - **Open requests.** 500 per tenant and worker, and unread streams end after 30 seconds. The connection pool no longer has
   a limit of its own, since waiting for a free connection looked like a slow provider.
+- **An avoided provider before one that just failed.** A request goes to the provider its tenant is avoiding before it goes back to one that failed it a moment ago. The cost: if the avoided one really hangs and the other only hiccups, callers wait in vain more often (in the reviewer's simulation 30 instead of 3 of 3,000 requests, with 1% hiccups). Gain: no request fails while a healthy provider is merely being avoided.
 - **Leaving a stalled stream** counts like leaving before the first byte: only that tenant avoids the provider for a while. Rejected: closing the breaker after three such tenants, as with 403s. People press "stop" on slow but healthy reasoning models, and that would switch a sole provider off.
 
 ## D14. After the stage 5 review

@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import math
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
@@ -250,7 +251,7 @@ class Gateway:
         root = trace.set_span_in_context(call.span)
         self._budget.earn()
         # Skipped while there is another provider to try.
-        tried = self._avoided(call.tenant, [d for d in deployments if needs <= d.features])
+        tried = self._avoided(call.tenant, deployments)
         broken: set[str] = set()  # fatal there: never again for this request
         attempted: set[str] = set()
         last: UpstreamError | None = None
@@ -260,7 +261,8 @@ class Gateway:
                 pick = lambda skip, last_resort=False: choose(  # noqa: E731
                     deployments, needs, tokens_in, req.output_limit, self._weight, now, skip, last_resort  # noqa: B023
                 )  # fmt: skip
-                dep = pick(tried | broken) or (pick(broken) if tried else None) or pick(broken, True)
+                # Best: neither avoided nor tried. Then avoided ones, then those that just failed.
+                dep = pick(tried | broken) or pick(attempted | broken) or pick(broken, True)
                 span.set_attribute("breakwater.attempt", attempt + 1)
                 if dep:
                     span.set_attribute("breakwater.deployment", dep.name)
@@ -272,6 +274,7 @@ class Gateway:
             if last and not moved and not self._budget.spend():
                 raise last
             attempted.add(dep.name)
+            self._look_again(call.tenant, dep)
             call.deployment = dep
             permit = dep.health.breaker.acquire()
             dep.health.quota.take()
@@ -301,7 +304,7 @@ class Gateway:
                 if attempt + 1 == retry.MAX_ATTEMPTS:
                     raise
                 # A rate limit is that provider's problem: only wait it out if there is nowhere else to go.
-                if e.kind is Kind.RATE_LIMITED and pick(tried | broken) is None:
+                if e.kind is Kind.RATE_LIMITED and pick(attempted | broken) is None:
                     if wait > retry.MAX_WAIT_FOR_RETRY_AFTER:
                         raise
                     await asyncio.sleep(wait + 0.002)  # uvloop rounds to milliseconds, sometimes down
@@ -335,15 +338,15 @@ class Gateway:
 
     def _avoided(self, tenant: str, deployments: list[Deployment]) -> set[str]:
         now = time.monotonic()
-        avoided = set()
-        for d in deployments:
-            until = self._avoid.get((tenant, d.name))
-            if until is not None and until <= now:  # this request may find out; the next ones wait for it
-                self._avoid[tenant, d.name] = now + AVOID_SECONDS
-                until = None
-            if d.health.avoid_until > now or until is not None:
-                avoided.add(d.name)
-        return avoided
+        return {
+            d.name for d in deployments
+            if d.health.avoid_until > now or self._avoid.get((tenant, d.name), 0) > now
+        }  # fmt: skip
+
+    def _look_again(self, tenant: str, dep: Deployment) -> None:
+        """The first request to go back after the pause finds out for the tenant; the others wait."""
+        if self._avoid.get((tenant, dep.name), math.inf) <= time.monotonic():
+            self._avoid_for(tenant, dep)
 
     def _after_failure(
         self, e: UpstreamError, tenant: str, dep: Deployment, permit: Permit, attempt: int

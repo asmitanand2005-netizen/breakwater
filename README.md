@@ -70,7 +70,8 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
 - While a provider is being probed, a stream counts as a success only when it has ended well. If there is no other
   provider, requests are let through as soon as a stream has started.
 - When a caller gives up after a second or more of silence, before the first byte or in the middle of a stream, its tenant's next requests try
-  the other providers first for 30 seconds. Other tenants are not affected: otherwise one could switch a provider off for all.
+  the other providers first for 30 seconds. Then one request looks again, and the pause ends when it gets its whole answer; if its
+  caller leaves early too, the pause starts over. Other tenants are not affected: otherwise one could switch a provider off for all.
 - A 429 is not a failure. That provider is skipped until its `Retry-After` has passed, and avoided for 1 to 30 seconds
   while it keeps refusing if another one can take over. Such a move does not use up the retry limit,
   and neither does one after a refused key or an unknown model (401 to 404): the provider did no work.

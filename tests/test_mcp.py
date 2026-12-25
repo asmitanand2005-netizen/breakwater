@@ -388,6 +388,7 @@ async def test_a_call_answers_for_a_crash_right_after_it(patient_env):
     assert len(up._crashes["acme"]) == 1
     status, _, text = await env.post(call("toy.slow", {"s": 8}), **named("toy.slow"))
     assert "did not answer within" in text
+    await asyncio.sleep(1.1)  # the tool is still at it
     up._drop(up._client)
     assert len(up._crashes["acme"]) == 2
 

@@ -269,7 +269,9 @@ async def test_publishing_survives_what_others_push(pool, keys, clones, change):
     assert {a.sequence for a in anchor.read_anchors(theirs, public)[0]} == {1, 2, 3}
 
 
-@pytest.mark.parametrize("event", ["{}", '"x"', "no json", '{"time":"yesterday"}'])
+@pytest.mark.parametrize(
+    "event", ["{}", '"x"', "no json", '{"time":"yesterday"}', '{"time":"2026-12-25T10:00:00"}']
+)
 async def test_a_rewritten_row_may_hold_anything(pool, database, event):
     await chain.append(pool, "a", {})
     row_hash = chain.next_hash(chain.GENESIS, event)
@@ -277,6 +279,60 @@ async def test_a_rewritten_row_may_hold_anything(pool, database, event):
     await pool.execute("UPDATE audit_head SET head_hash = $1", row_hash)
     [r] = await verify(database, [], None)
     assert r.first_bad == 1 and "not something the gateway wrote" in r.problem
+
+
+async def test_old_heads_do_not_slow_publishing_down(pool, keys, clones, monkeypatch):
+    private, _ = keys
+    ours, _ = clones
+    many = [anchor.sign(private, f"t{i}", 1, "00" * 32) for i in range(6000)]
+    commit_id = anchor._commit(ours, None, many)
+    branch = (ours / ".git/HEAD").read_text().strip().removeprefix("ref: ")
+    run_git("-C", ours, "push", "-q", "origin", f"{commit_id}:{branch}")
+    run_git("-C", ours, "update-ref", anchor.OURS, commit_id)
+    checks = []
+    check = anchor.Anchor.check
+    monkeypatch.setattr(anchor.Anchor, "check", lambda a, key: checks.append(a) or check(a, key))
+    checked = set()
+    began = time.monotonic()
+    for _ in range(2):
+        await chain.append(pool, "a", {})
+        assert len(await anchor.publish(pool, private, ours, checked)) == 1
+    assert time.monotonic() - began < 6  # comparing every head with every other took 40 s
+    assert len(checks) == 6001  # each signature once
+
+
+async def test_publishing_survives_tags_and_stalled_connections(pool, keys, clones, tmp_path, monkeypatch):
+    private, public = keys
+    ours, theirs = clones
+    await chain.append(pool, "a", {})
+    await anchor.publish(pool, private, ours)
+    fetch(theirs)
+    run_git("-C", theirs, "tag", "v1")
+    run_git("-C", theirs, "push", "-q", "origin", "v1")
+    await chain.append(pool, "a", {})
+    await anchor.publish(pool, private, ours)
+    run_git("-C", theirs, "push", "-q", "origin", ":v1")
+    run_git("-C", theirs, "tag", "-d", "v1")
+    run_git("-C", theirs, "tag", "v1/rc")
+    run_git("-C", theirs, "push", "-q", "origin", "v1/rc")
+    await chain.append(pool, "a", {})
+    assert [a.sequence for a in await anchor.publish(pool, private, ours)] == [3]
+    monkeypatch.setattr(anchor, "GIT_SECONDS", 0.5)
+    run_git("-C", ours, "config", "core.sshCommand", "sleep 30;")
+    run_git("-C", ours, "remote", "set-url", "origin", "ssh://nowhere.invalid/x")
+    with pytest.raises(ValueError, match=r"took over 0\.5 s"):
+        await anchor.publish(pool, private, ours)
+
+
+async def test_a_chain_that_got_shorter_is_not_published(pool, keys, clones, caplog):
+    private, _ = keys
+    for _ in range(3):
+        await chain.append(pool, "a", {})
+    await anchor.publish(pool, private, clones[0])
+    await pool.execute("DELETE FROM audit_log WHERE sequence > 2")
+    await rebuild(pool)
+    assert await anchor.publish(pool, private, clones[0]) == []
+    assert "got shorter" in caplog.text
 
 
 async def test_truncating_or_dropping_an_anchored_chain_is_caught(pool, database, keys, clones):
