@@ -14,7 +14,6 @@ caught    src/breakwater/providers/base.py|if len\(rest\) > MAX_EVENT:|if False:
 caught    src/breakwater/providers/base.py|if size > MAX_REPLY:|if False:|tests/test_providers.py -k oversized  <- FAILED tests/test_providers.py::test_oversized_replies_are_cut_off
 caught    src/breakwater/telemetry/usage.py|return await self._one_by_one\(db, len\(rows\)\)|raise|tests/test_storage_and_tracing.py -k bad_usage  <- FAILED tests/test_storage_and_tracing.py::test_one_bad_usage_row_costs_only_itself
 caught    src/breakwater/telemetry/usage.py|rows = self._rows\[:\]|rows, self._rows = self._rows, []|tests/test_storage_and_tracing.py -k flush  <- FAILED tests/test_storage_and_tracing.py::test_rows_survive_a_failed_flush
-NO MATCH  src/breakwater/core/pipeline.py|self._avoid.get\(\(tenant, d.name\)\)|next(iter(self._avoid.values()), None)|tests/test_gateway_rest.py -k hanging
 caught    src/breakwater/providers/base.py|math.isfinite\(seconds\)|True|tests/test_providers.py -k retry_after  <- FAILED tests/test_providers.py::test_retry_after_formats
 caught    src/breakwater/core/pipeline.py|asyncio.sleep\(wait \+ 0.002\)|asyncio.sleep(wait - 0.002)|tests/test_gateway_rest.py -k short_retry  <- FAILED tests/test_gateway_rest.py::test_a_short_retry_after_is_really_waited_out
 caught    src/breakwater/core/pipeline.py|if waited >= GAVE_UP_AFTER:|if False:|tests/test_gateway_rest.py -k hanging  <- FAILED tests/test_gateway_rest.py::test_a_tenant_that_gave_up_on_a_hanging_provider_goes_elsewhere[True-0.5]
@@ -70,10 +69,10 @@ caught    src/breakwater/routing/breaker.py|if self._epoch == self._breaker._epo
 caught    src/breakwater/core/pipeline.py|"ok", None\n                    self._permit.ok\(\)|"ok", None\n                    self._permit.release()|tests/test_pressure.py -k has_ended  <- FAILED tests/test_pressure.py::test_a_stream_proves_recovery_when_it_has_ended
 caught    src/breakwater/providers/base.py|only_this_tenant=status == 403|only_this_tenant=status in (401, 403)|tests/test_pressure.py -k at_once  <- FAILED tests/test_pressure.py::test_a_wrong_key_counts_at_once
 caught    src/breakwater/core/pipeline.py|sum\(len\(t.function.arguments or ""\) for t in c.message.tool_calls or \(\)\)|0|tests/test_pressure.py -k overhead  <- FAILED tests/test_pressure.py::test_overhead_is_in_milliseconds_and_missing_counts_are_estimates
-NO MATCH  src/breakwater/core/pipeline.py|pick\(attempted \| broken\) is None:|pick(tried | broken) is None:|tests/test_pressure.py -k just_failed
-NO MATCH  src/breakwater/core/pipeline.py|or pick\(attempted \| broken\) or|or|tests/test_pressure.py -k just_failed
 caught    src/breakwater/core/pipeline.py|refused and dep.name not in attempted|refused|tests/test_pressure.py -k going_back  <- FAILED tests/test_pressure.py::test_going_back_to_a_provider_that_refused_is_a_retry
-SURVIVED  src/breakwater/core/pipeline.py|or pick\(broken\) or|or|tests/test_gateway_rest.py tests/test_pressure.py
 caught    src/breakwater/core/pipeline.py|<= time.monotonic\(\):\n            self._avoid_for|<= 0:\n            self._avoid_for|tests/test_pressure.py -k "finds_out or stalled"  <- no tests ran in 0.76s
 caught    src/breakwater/core/pipeline.py|self._gw.answered\(self._call.tenant, self._dep\)|pass|tests/test_pressure.py -k ended_ends  <- FAILED tests/test_pressure.py::test_a_stream_that_ended_ends_the_pause
 caught    src/breakwater/core/pipeline.py|AVOID_SECONDS = 30.0|AVOID_SECONDS = 300.0|tests/test_pressure.py -k stalled  <- FAILED tests/test_pressure.py::test_a_tenant_that_left_a_stalled_stream_goes_elsewhere
+caught    src/breakwater/core/pipeline.py|or pick\(attempted . broken\) or|or|tests/test_pressure.py -k just_failed  <- FAILED tests/test_pressure.py::test_an_avoided_provider_is_better_than_one_that_just_failed[500]
+caught    src/breakwater/core/pipeline.py|pick\(attempted . broken\) is None:|dep.name == "a/mock":|tests/test_pressure.py -k just_failed  <- FAILED tests/test_pressure.py::test_an_avoided_provider_is_better_than_one_that_just_failed[429]
+caught    src/breakwater/core/pipeline.py|self._avoid.get\(\(tenant, d.name\), 0\) > now|bool(self._avoid)|tests/test_gateway_rest.py -k hanging  <- FAILED tests/test_gateway_rest.py::test_a_tenant_that_gave_up_on_a_hanging_provider_goes_elsewhere[False-0.5]
