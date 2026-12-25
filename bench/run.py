@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from bench import targets
+from bench import canary, targets
 
 ROOT = Path(__file__).resolve().parent.parent
 BENCH = ROOT / "bench"
@@ -36,8 +36,8 @@ GATEWAY_CPUS = ("cpu4", "cpu5", "cpu6", "cpu7")
 MIN_SAMPLES_FOR_P99 = 10_000
 
 
-def sh(cmd: list[str], **kw: Any) -> str:
-    p = subprocess.run(cmd, capture_output=True, text=True, **kw)
+def sh(cmd: list[str], timeout: float = 240, **kw: Any) -> str:
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kw)
     if p.returncode:
         raise RuntimeError(f"{' '.join(cmd)}\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}")
     return p.stdout.strip()
@@ -153,11 +153,15 @@ def ttft_result(path: Path) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def measure(target: targets.Target, load: Load) -> dict[str, Any]:
+def measure(target: targets.Target, load: Load, evidence: bool = True) -> dict[str, Any]:
     """Start only this target, load it, stop it."""
     sh([*COMPOSE, "down", "-v", "--remove-orphans"])
     background = wait_idle()
-    sh([*COMPOSE, "up", "-d", "--wait", "mock", *target.services], env={**os.environ, **target.env})
+    machine = canary.wait_until_ready()
+    sh(
+        [*COMPOSE, "up", "-d", "--wait", "--wait-timeout", "180", "mock", *target.services],
+        env={**os.environ, **target.env},
+    )
     try:
         key = target.prepare(lambda service, cmd: sh([*COMPOSE, "exec", "-T", service, *cmd]))
         time.sleep(target.settle_s)
@@ -180,12 +184,16 @@ def measure(target: targets.Target, load: Load) -> dict[str, Any]:
         ]  # fmt: skip
         procs = [subprocess.Popen(c, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for c in (k6, ttft)]
         time.sleep(load.warmup + 2)
-        cpu = sample_cpu(max(1, load.duration - 4))
+        used = container_cpu_s(target)
+        seconds = max(1, load.duration - 4)
+        cpu = sample_cpu(seconds)
+        cpu_ms = (container_cpu_s(target) - used) * 1000 / (load.rate * seconds)
         errs = [p.communicate()[1].decode()[-1500:] for p in procs]
         for p, e in zip(procs, errs, strict=True):
             if p.returncode:
                 raise RuntimeError(f"load generator failed ({p.returncode}): {e}")
-        extra = target.after(lambda service, cmd: sh([*COMPOSE, "exec", "-T", service, *cmd]))
+        execute = lambda service, cmd: sh([*COMPOSE, "exec", "-T", service, *cmd])  # noqa: E731
+        extra = target.after(execute) if evidence else {}
         run: dict[str, Any] = {
             "regular": k6_result(k6_out, load),
             "stream": ttft_result(ttft_out),
@@ -194,6 +202,8 @@ def measure(target: targets.Target, load: Load) -> dict[str, Any]:
     finally:
         sh([*COMPOSE, "down", "-v", "--remove-orphans"])
     after = sample_cpu(4)
+    machine |= {"after": canary.speed(), "on_mains_after": canary.on_mains()}
+    run |= {"machine_speed": machine, "gateway_cpu_ms_per_request": round(cpu_ms, 2)}
     run |= {"cpu_during": cpu, "background_cpu_before": background, "background_cpu_after": after}
     run["valid"], run["why_invalid"] = validity(run)
     # Load that started mid-run shows up afterwards, or on cores this target should leave alone.
@@ -209,6 +219,14 @@ def measure(target: targets.Target, load: Load) -> dict[str, Any]:
 def failed_run(error: Exception) -> dict[str, Any]:
     """A run that broke is a recorded invalid run, not a gap."""
     return {"valid": False, "why_invalid": [f"{type(error).__name__}: {error}"[:1500]]}
+
+
+def container_cpu_s(target: targets.Target) -> float:
+    """CPU seconds the gateway's container has used so far (all its processes)."""
+    if not target.services:
+        return 0.0
+    stat = sh([*COMPOSE, "exec", "-T", target.services[0], "cat", "/sys/fs/cgroup/cpu.stat"])
+    return int(stat.split("usage_usec ")[1].split()[0]) / 1e6
 
 
 def validity(run: dict[str, Any]) -> tuple[bool, list[str]]:
@@ -245,7 +263,7 @@ def summarise(runs: list[dict[str, Any]], planned: int) -> list[dict[str, Any]]:
             }  # fmt: skip
             pairs = [r for r in mine if r["valid"] and direct.get(r["repeat"], {}).get("valid")]
             for metric, get in METRICS.items():
-                for p in ("p(50)", "p(99)"):
+                for p in ("p(50)", "p(95)", "p(99)"):
                     vals = [get(r, p) for r in mine if r["valid"]]
                     if vals:
                         row[f"{metric}_{p}_ms"] = spread(vals)
@@ -283,7 +301,8 @@ def table(rows: list[dict[str, Any]]) -> str:
     cols = {
         "regular p99": "regular_p(99)_ms", "added p99": "regular_added_p(99)_ms",
         "added p50": "regular_added_p(50)_ms",
-        "TTFT p99": "stream_ttft_p(99)_ms", "added TTFT p99": "stream_ttft_added_p(99)_ms",
+        "TTFT p95": "stream_ttft_p(95)_ms", "added TTFT p95": "stream_ttft_added_p(95)_ms",
+        "added TTFT p99": "stream_ttft_added_p(99)_ms",
     }  # fmt: skip
     head = ["rps", "target", "valid runs", *cols]
     lines = ["| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]
@@ -347,14 +366,15 @@ def main() -> None:
     ap.add_argument("--repeats", type=int, default=5)
     ap.add_argument("--warmup", type=int, default=60)
     ap.add_argument("--duration", type=int, default=300)
+    ap.add_argument("--no-evidence", action="store_true", help="skip counting usage rows and traces")
     ap.add_argument("--name", default="run", help="suffix for the result file")
     a = ap.parse_args()
     names = a.targets.split(",")
-    sh([*COMPOSE, "build", "mock"])
+    sh([*COMPOSE, "build", "mock"], timeout=900)
     suite = Suite(a, metadata(a))
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     # Anything shorter than the full protocol is kept apart so it cannot be mistaken for a result.
-    full = a.warmup >= 60 and a.duration >= 300 and a.repeats >= 5
+    full = not a.no_evidence and a.warmup >= 60 and a.duration >= 300 and a.repeats >= 5
     folder = BENCH / "results" if full else BENCH / "results" / "exploratory"
     suite.meta["full_protocol"] = full
     if full and suite.meta["git_dirty"]:
@@ -366,7 +386,7 @@ def main() -> None:
             for pos, name in enumerate(order):
                 log(f"repeat {repeat + 1}/{a.repeats} rate {rate} target {name}")
                 try:
-                    run = measure(targets.ALL[name], Load(rate, a.warmup, a.duration))
+                    run = measure(targets.ALL[name], Load(rate, a.warmup, a.duration), not a.no_evidence)
                 except Exception as e:
                     run = failed_run(e)
                 run = {"target": name, "rate": rate, "repeat": repeat, "position": pos} | run
@@ -375,7 +395,11 @@ def main() -> None:
                 p99 = run.get("regular", {}).get("latency_ms", {}).get("p(99)", math.nan)
                 ttft = run.get("stream", {}).get("ttft_ms", {}).get("p(99)", math.nan)
                 verdict = "valid" if run["valid"] else f"INVALID {run['why_invalid']}"
-                log(f"  p99 {p99:.1f} ms, ttft p99 {ttft:.1f} ms, {verdict}")
+                m = run.get("machine_speed", {})
+                log(
+                    f"  p99 {p99:.1f} ms, ttft p99 {ttft:.1f} ms, {verdict}, machine {m.get('before')}"
+                    f" -> {m.get('after')}, {run.get('gateway_cpu_ms_per_request')} CPU ms per request"
+                )
     suite.save(complete=True)
     print(table(summarise(suite.runs, a.repeats)))
     print(f"\nsaved {suite.path.relative_to(ROOT)}")

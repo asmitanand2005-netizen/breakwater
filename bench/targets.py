@@ -1,5 +1,6 @@
 """What can be benchmarked, and how to start each one."""
 
+import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -36,21 +37,20 @@ def settled_count(run: Exec, query: str, limit_s: int = 100) -> int:
     return last
 
 
-def traces_exported(run: Exec, service: str) -> int:
-    url = f"http://127.0.0.1:16686/api/traces?service={service}&limit=200000&lookback=1h"
-    return run("jaeger", ["wget", "-q", "-O", "-", url]).count('"spans":')
+def traces_exported(run: Exec, service: str) -> dict[str, int]:
+    return json.loads(run("mock", ["python", "-m", "bench.count_traces", service]))
 
 
-def litellm(service: str) -> Target:
+def litellm(service: str, admin: str = "", admin_port: int = 4000) -> Target:
     def prepare(run: Exec) -> str:
         """One stored virtual key, as in LiteLLM's own benchmark; the master key only creates it."""
         code = (
             "import json,urllib.request as u;"
-            "r=u.Request('http://127.0.0.1:4000/key/generate',b'{}',"
+            f"r=u.Request('http://127.0.0.1:{admin_port}/key/generate',b'{{}}',"
             "{'Authorization':'Bearer sk-bench-master','Content-Type':'application/json'});"
             "print(json.load(u.urlopen(r))['key'])"
         )
-        return run(service, ["python", "-c", code]).splitlines()[-1]
+        return run(admin or service, ["python", "-c", code]).splitlines()[-1]
 
     def after(run: Exec) -> dict[str, Any]:
         return {
@@ -65,7 +65,7 @@ ALL: dict[str, Target] = {
     "direct": Target("http://mock:9000"),
     "litellm": litellm("litellm"),
     "litellm-granian": litellm("litellm-granian"),
-    "litellm-gateway": litellm("litellm-gateway"),
+    "litellm-gateway": litellm("litellm-gateway", "litellm-backend", 4001),
     "litellm-bare": Target(
         "http://litellm-bare:4000", ["litellm-bare"], prepare=lambda _: "sk-bench-master", settle_s=10
     ),

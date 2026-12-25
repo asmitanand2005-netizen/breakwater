@@ -21,3 +21,10 @@ bench-smoke:      ## 20 s sanity run, not a result
 
 bench-direct:     ## harness floor: the full-length protocol against the mock alone
 	$(UV) run python -m bench.run --targets direct --rates 200 --name direct
+
+sweep-litellm:    ## short sweep to choose the best LiteLLM variant (rule: DECISIONS.md D3)
+	$(UV) run python -m bench.run --targets litellm,litellm-granian,litellm-gateway --rates 50,100,150,200 \
+	  --repeats 1 --warmup 30 --duration 45 --no-evidence --name litellm-variants
+
+baseline-litellm: ## full protocol for the chosen variant against the mock alone, about 75 min
+	$(UV) run python -m bench.run --targets direct,litellm-granian --rates 50 --name litellm-baseline

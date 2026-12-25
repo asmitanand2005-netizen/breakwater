@@ -34,9 +34,9 @@ Each was put to an independent read-only reviewer who was not told the preferred
 
 ## D3. How to find LiteLLM's best result
 - **Options:** (a) classic uvicorn proxy with production-guide settings; (b) short sweep over classic, `gateway` + PgBouncer and `--run_granian`, full protocol on the best; (c) the same plus its opt-in Rust path.
-- **Choice:** (b). `LITELLM_RUST_FIRST` is off by default and is not the "Python proxy" the résumé line names.
+- **Choice:** (b). The opt-in Rust-first gateway (`LITELLM_RUST_FIRST`) is excluded; it is off by default and is not the "Python proxy" the résumé line names. LiteLLM's default router core is itself partly Rust and stays active.
 - **Rule, fixed before the sweep:** the variant with the highest valid rate wins; ties go to the lowest added p99 at that rate. Every variant runs the same key check, usage log and trace sampling.
-- **Trade-off:** excluding a possibly faster shipped option. Every report must say the Rust path was excluded.
+- **Trade-off:** excluding a possibly faster shipped option. Every report must say the Rust-first gateway was excluded.
 - **Reviewer:** picked (b), with that same objection.
 
 ## D4. Rates and repeats
@@ -45,3 +45,37 @@ Each was put to an independent read-only reviewer who was not told the preferred
 - **Rule, fixed before the ladder:** the common rate is the highest rate at which both gateways are valid in the ladder. Also run Breakwater and direct at the highest rate Breakwater alone holds. If any of the 5 repeats is invalid the rate is NOT SUSTAINED: step down one rate and publish the failure.
 - **Trade-off:** a one-minute ladder can miss slow failures, and its p99 is not publishable (too few samples).
 - **Reviewer:** picked (b). Also found that a median over only the valid repeats flatters a system that sometimes fails; the table now prints NOT SUSTAINED.
+
+## D3 and D4, outcome of the sweep (2026-12-25)
+- `bench/results/exploratory/*-litellm-variants.json`: on 4 threads, classic and Granian hold 50 rps; no variant holds 100 (gateway CPUs at 98%, requests dropped). The PgBouncer `gateway` variant does not hold 50 either.
+- By the D3 rule Granian is used: same highest valid rate, lower p99 at it (329 ms against 471 ms, exploratory).
+- Sanity check: LiteLLM's docs plan for about 100 rps for a four-worker pod limited to 8 vCPUs on c7a, whose vCPUs are full cores. Two hyperthreaded laptop cores holding 50 to 100 is in line, so this does not look like a misconfiguration.
+- At 50 rps five minutes gives 3,000 streams, too few for a p99. TTFT is reported at p95 there.
+
+## D5. The 50 rps baseline is not sustained; what stage 4 does about it
+- **Result:** `bench/results/20261225-163729-2e54a27b-litellm-baseline.json`. Direct 5/5 valid. LiteLLM Granian 3/5: one repeat dropped 12 iterations, one 1,444. Valid repeats added 419 to 705 ms p99, which is also unstable (over 10% apart).
+- **Caveat:** both failed repeats overlap moments when the assistant's session was used (a status question near 16:55, small file edits near 17:40). The idle check after each run saw nothing. LiteLLM ran at 67 to 77% of its four threads, so a short disturbance can start a queue it does not recover from. We cannot tell which it was.
+- **Rule, fixed now, before the next run:** the result stays published. Stage 4 needs a paired run at 50 rps anyway; it runs with no session activity at all. If LiteLLM is again below 5/5, 50 rps is not sustained, and the common rate becomes 25 rps, measured for 600 s so the p99 still has over 10,000 samples.
+- **Not allowed:** rerunning 50 rps until it passes, or quoting an overhead from only the valid repeats as if the rate were sustained.
+
+## D6. A laptop whose speed changes under us
+- **Context:** the stage 2 verifier found that Windows load and battery power are invisible to WSL's `/proc/stat`. The variant sweep ran on battery. Fixed CPU work inside WSL ran at 30.9 to 45.2 (million steps/s) over one minute with WSL over 99.5% idle.
+- **How it was found:** the verifier queried Windows performance counters and the power log through PowerShell. AUTOPILOT.md puts everything under `/mnt/c` out of bounds, so that route is not used again. `bench/canary.py` and WSL's own `/sys/class/power_supply` replace it.
+- **Options:** (a) record machine speed only; (b) also wait for mains power and normal speed before starting; (c) also exclude and repeat finished runs with a low reading.
+- **Choice:** (b). Constants, fixed before any run uses them: reference 39.7, start at 80% of it (31.8) or better, wait at most 600 s, then start anyway and record `started_unready`. If WSL cannot tell about mains power, go ahead and record that. No finished run is excluded.
+- **Reviewer:** picked (b); (c) is unfair because each system leaves the machine at a different temperature. Against it: a slow spell in mid-run still counts as that system's failure, so readings are published next to every failure and the cause is called unknown.
+- **Undo:** remove `wait_until_ready` from `bench/run.py`.
+
+## D7. Classic or Granian LiteLLM (changes D3's last step)
+- **Context:** D3 picked Granian on one 45 s run each. The verifier could not reproduce the difference (319 ms classic, 592 ms Granian). It is within noise.
+- **Options:** (a) call it a tie, use classic; (b) three short interleaved rounds; (c) run both through the full protocol.
+- **Choice:** (c), and compare Breakwater with the better one by D3's rule: highest valid rate, then lowest added p99. Both are published.
+- **Trade-off:** about 40 minutes more per rate, and LiteLLM gets two chances to look good.
+- **Reviewer:** picked (c); a 45 s run's p99 rests on about 18 requests.
+
+## D8. What may be claimed (closes gaps in D5)
+- The headline is the comparison at the highest rate where both systems are 5/5, with the failure counts at 50 rps next to it. If a rerun at 50 rps is 5/5, both results are reported: 3/5, then 5/5.
+- If 25 rps is not 5/5 for LiteLLM either, there is no comparative claim from this laptop, only Breakwater's own numbers.
+- At 25 rps for 600 s there are 12,000 regular requests but 3,000 streams, so TTFT is still reported at p95.
+- "Not sustained on this machine" is the wording; never "LiteLLM cannot do 50 rps".
+- The verifier's checks for a misconfiguration found none: tracing off, garbage collector settings and features off did not change CPU cost per request beyond noise, and the profile has no single hotspot. LiteLLM's own page also shows its pod serving 200 rps without failures at 651 ms p99 overhead, on faster cores.
