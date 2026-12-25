@@ -89,18 +89,42 @@ def half_open(clock):
     return b
 
 
-def test_a_started_stream_is_enough_for_a_probe(clock):
+def test_a_started_stream_lets_others_through_only_as_a_last_resort(clock):
     b = half_open(clock)
     streams = [b.acquire() for _ in range(3)]
-    for p in streams:
-        p.started()
-    assert b.state is State.CLOSED
-    streams[0].fail()  # its probe is over, whatever happens to the stream now
-    assert not b._window
-    p = b.acquire()
-    p.started()  # with a closed breaker the end of the stream decides
-    p.fail()
+    assert not b.available() and not b.passable()
+    streams[0].started()
+    assert not b.available() and b.passable()
+    extra = b.acquire()
+    for p in streams[1:]:
+        p.ok()
+    assert b.state is State.HALF_OPEN
+    streams[0].fail()  # it started well and broke off
+    assert b.state is State.OPEN and not b.passable()
+    extra.started()  # from before
+    clock.now += 31
+    assert b.available()
+    for _ in range(3):
+        b.acquire()
+    assert not b.passable()  # what an earlier phase saw does not count now
+
+
+def test_one_or_two_tenants_cannot_switch_a_provider_off_by_suspicion(clock):
+    b = Breaker(clock)
+    for _ in range(20):
+        b.acquire().suspect("ann")
+        b.acquire().suspect("bob")
+    assert b.state is State.CLOSED and not b._window
+    b.acquire().suspect("cid")
     assert list(b._window) == [False]
+    b.acquire().ok()  # it does work for somebody
+    b.acquire().suspect("ann")
+    b.acquire().suspect("bob")
+    assert list(b._window) == [False, True]
+    for i in range(12):
+        if b.available():
+            b.acquire().suspect(f"tenant {i}")
+    assert b.state is State.OPEN and not b._suspects
 
 
 def test_slow_probes_do_not_hold_up_the_recovery(clock):

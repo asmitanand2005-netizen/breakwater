@@ -42,6 +42,7 @@ class Call:
     started: float = field(default_factory=time.perf_counter)
     upstream_s: float = 0.0  # time spent waiting on providers, including failed tries and backoff
     deployment: Deployment | None = None
+    left_waiting: bool = False  # the caller went away while a provider was working on it
     counted: bool = False  # among its tenant's open requests, until finish()
 
 
@@ -153,7 +154,7 @@ class Gateway:
         async def once(dep: Deployment, permit: Permit, span: Any) -> ChatCompletion:
             reply = await dep.provider.complete(req, dep.model)
             permit.ok()
-            dep.health.answered()
+            self._answered(call.tenant, dep)
             _describe_usage(span, reply.usage)
             span.end()
             return reply
@@ -162,7 +163,11 @@ class Gateway:
         assert call.deployment
         usage = reply.usage
         if usage is None:
-            text = sum(len(c.message.content or "") for c in reply.choices)
+            text = sum(
+                len(c.message.content or "")
+                + sum(len(t.function.arguments or "") for t in c.message.tool_calls or ())
+                for c in reply.choices
+            )
             usage = Usage(prompt_tokens=estimate_input_tokens(req), completion_tokens=text // 4 + 1)
         self.finish(call, call.deployment, req, usage, "ok", stream=False, estimated=reply.usage is None)
         reply.model = req.model
@@ -179,13 +184,17 @@ class Gateway:
                 if first is None:
                     raise UpstreamError(Kind.RETRYABLE, f"{dep.provider.name} sent an empty stream")
                 permit.started()
-                dep.health.answered()
+                self._answered(call.tenant, dep)
             except BaseException:
                 await chunks.aclose()
                 raise
             return ChatStream(self, call, req, dep, permit, first, chunks, opened, span)
 
         return await self._with_failover(req, call, once)
+
+    def _answered(self, tenant: str, dep: Deployment) -> None:
+        dep.health.answered()
+        self._avoid.pop((tenant, dep.name), None)
 
     async def _with_failover[T](
         self, req: ChatRequest, call: Call, once: Callable[[Deployment, Permit, Any], Awaitable[T]]
@@ -199,7 +208,7 @@ class Gateway:
             return await self._attempts(req, call, once)
         except asyncio.CancelledError:
             # The provider had the prompt and may bill for it. What it had written by then is unknown.
-            seen = Usage(prompt_tokens=estimate_input_tokens(req)) if call.deployment else None
+            seen = Usage(prompt_tokens=estimate_input_tokens(req)) if call.left_waiting else None
             self.finish(
                 call,
                 call.deployment,
@@ -211,7 +220,10 @@ class Gateway:
             )
             raise
         except GatewayError as e:
-            self.finish(call, call.deployment, req, None, e.code, bool(req.stream))
+            late = Usage(prompt_tokens=estimate_input_tokens(req)) if e.code == "upstream_timeout" else None
+            self.finish(
+                call, call.deployment, req, late, e.code, bool(req.stream), estimated=late is not None
+            )
             raise
         except Exception:
             self.finish(call, call.deployment, req, None, "internal_error", bool(req.stream))
@@ -239,17 +251,18 @@ class Gateway:
         for attempt in range(retry.MAX_ATTEMPTS):
             with tracer.start_as_current_span("routing", root) as span:
                 now = time.monotonic()
-                pick = lambda skip: choose(  # noqa: E731
-                    deployments, needs, tokens_in, req.output_limit, self._weight, now, skip  # noqa: B023
+                pick = lambda skip, last_resort=False: choose(  # noqa: E731
+                    deployments, needs, tokens_in, req.output_limit, self._weight, now, skip, last_resort  # noqa: B023
                 )  # fmt: skip
-                dep = pick(tried | broken) or (pick(broken) if tried else None)
+                dep = pick(tried | broken) or (pick(broken) if tried else None) or pick(broken, True)
                 span.set_attribute("breakwater.attempt", attempt + 1)
                 if dep:
                     span.set_attribute("breakwater.deployment", dep.name)
             if dep is None:
                 raise last or self._none_usable(deployments, needs)
-            # Taking a rate-limited request to another provider is its first try there, not extra load.
-            moved = last and last.kind is Kind.RATE_LIMITED and dep.name not in attempted
+            # The provider that refused did no work, so the first try at another one is not extra load.
+            refused = last and last.kind in (Kind.RATE_LIMITED, Kind.FATAL)
+            moved = refused and dep.name not in attempted
             if last and not moved and not self._budget.spend():
                 raise last
             attempted.add(dep.name)
@@ -289,6 +302,7 @@ class Gateway:
                 else:
                     await asyncio.sleep(retry.backoff(attempt))
             except BaseException:
+                call.left_waiting = True
                 permit.release()
                 self._note_given_up(call.tenant, dep, time.perf_counter() - began)
                 span.set_status(Status(StatusCode.ERROR, "cancelled"))
@@ -315,10 +329,15 @@ class Gateway:
 
     def _avoided(self, tenant: str, deployments: list[Deployment]) -> set[str]:
         now = time.monotonic()
-        return {
-            d.name for d in deployments
-            if d.health.avoid_until > now or self._avoid.get((tenant, d.name), 0) > now
-        }  # fmt: skip
+        avoided = set()
+        for d in deployments:
+            until = self._avoid.get((tenant, d.name))
+            if until is not None and until <= now:  # this request may find out; the next ones wait for it
+                self._avoid[tenant, d.name] = now + AVOID_SECONDS
+                until = None
+            if d.health.avoid_until > now or until is not None:
+                avoided.add(d.name)
+        return avoided
 
     def _after_failure(
         self, e: UpstreamError, tenant: str, dep: Deployment, permit: Permit, attempt: int
@@ -333,7 +352,7 @@ class Gateway:
             dep.health.rate_limited(time.monotonic(), wait)
             return wait
         if e.only_this_tenant:
-            permit.release()
+            permit.suspect(tenant)
             self._avoid_for(tenant, dep)
         else:
             permit.fail()

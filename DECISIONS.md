@@ -130,6 +130,12 @@ From the second stage 3 review (2026-12-25). Decided by the author, put to the n
 - **Long answers.** Without streaming, a long answer and a hanging provider look the same. `answer_timeout` (120 s) is
   separate from `first_byte_timeout`, and reaching it affects only that tenant's routing. The cost: a provider that hangs
   on unary requests only is found by each tenant separately.
+- **Whose fault is it.** After the fourth review: 403s and answer timeouts count against a provider once three tenants met
+  them with no success in between. One tenant alone cannot switch it off, and a dead key is still noticed. Before that they
+  never counted, and a key answering 403 used up the retry budget (42 of 400 requests succeeded in the worst 20 s).
+- **When a stream proves recovery.** Only when it has ended well. Its first chunk was enough for one version, and a
+  provider whose streams died after 10 s kept winning its traffic back. If there is no other provider, a started stream
+  does let requests through, or long streams would keep it closed.
 - **Open requests.** 500 per tenant and worker, and unread streams end after 30 seconds. The connection pool no longer has
   a limit of its own, since waiting for a free connection looked like a slow provider.
 
