@@ -16,7 +16,7 @@ src/breakwater/providers/base.py|if size > MAX_REPLY:|if False:|tests/test_provi
 src/breakwater/providers/base.py|if len\(rest\) > MAX_EVENT:|if False:|tests/test_providers.py -k oversized
 src/breakwater/providers/base.py|math.isfinite\(seconds\)|True|tests/test_providers.py -k retry_after
 src/breakwater/core/pipeline.py|if waited >= GAVE_UP_AFTER:|if False:|tests/test_gateway_rest.py -k hanging
-src/breakwater/core/pipeline.py|self._avoid.get\(\(tenant, d.name\)\)|next(iter(self._avoid.values()), None)|tests/test_gateway_rest.py -k hanging
+src/breakwater/core/pipeline.py|self._avoid.get\(\(tenant, d.name\), 0\) > now|bool(self._avoid)|tests/test_gateway_rest.py -k hanging
 src/breakwater/core/pipeline.py|asyncio.sleep\(wait \+ 0.002\)|asyncio.sleep(wait - 0.002)|tests/test_gateway_rest.py -k short_retry
 src/breakwater/telemetry/usage.py|while self._rows and len\(self._rows\) != left:|while False:|tests/test_storage_and_tracing.py -k closing
 src/breakwater/authz/keys.py|timeout=LOOKUP_SECONDS|timeout=None|tests/test_storage_and_tracing.py -k stuck
@@ -71,8 +71,8 @@ src/breakwater/providers/base.py|only_this_tenant=status == 403|only_this_tenant
 src/breakwater/core/pipeline.py|sum\(len\(t.function.arguments or ""\) for t in c.message.tool_calls or \(\)\)|0|tests/test_pressure.py -k overhead
 src/breakwater/routing/breaker.py|if self._epoch == self._breaker._epoch:\n            self._breaker._streaming|if True:\n            self._breaker._streaming|tests/test_routing.py -k last_resort
 src/breakwater/core/pipeline.py|refused and dep.name not in attempted|refused|tests/test_pressure.py -k going_back
-src/breakwater/core/pipeline.py|or pick\(attempted \| broken\) or|or|tests/test_pressure.py -k just_failed
-src/breakwater/core/pipeline.py|pick\(attempted \| broken\) is None:|pick(tried | broken) is None:|tests/test_pressure.py -k just_failed
+src/breakwater/core/pipeline.py|or pick\(attempted . broken\) or|or|tests/test_pressure.py -k just_failed
+src/breakwater/core/pipeline.py|pick\(attempted . broken\) is None:|dep.name == "a/mock":|tests/test_pressure.py -k just_failed
 src/breakwater/core/pipeline.py|or pick\(broken\) or|or|tests/test_gateway_rest.py tests/test_pressure.py
 src/breakwater/core/pipeline.py|<= time.monotonic\(\):\n            self._avoid_for|<= 0:\n            self._avoid_for|tests/test_pressure.py -k "finds_out or stalled"
 src/breakwater/core/pipeline.py|self._gw.answered\(self._call.tenant, self._dep\)|pass|tests/test_pressure.py -k ended_ends
