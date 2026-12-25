@@ -112,7 +112,7 @@ class SessionStore:
     async def add_trusted(self, key: str, text: str) -> None:
         """Kept with the number of calls before it, since only what was sent earlier can be an echo."""
         sent = await self._redis.llen(f"{key}:sent")  # type: ignore[misc]
-        if sent <= MAX_TEXTS and TOO_MUCH.encode() not in await self._redis.lrange(f"{key}:sent", 0, -1):  # type: ignore[misc]
+        if TOO_MUCH.encode() not in await self._redis.lrange(f"{key}:sent", 0, -1):  # type: ignore[misc]
             await self._add(key, "trusted", json.dumps([text, sent]))
 
     async def taint(self, key: str, why: str) -> None:

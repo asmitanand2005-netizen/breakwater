@@ -25,7 +25,7 @@ src/breakwater/guard/rules.py|\(\?!\\.\\w\)\(|(|tests/test_guard.py
 src/breakwater/mcp/proxy.py|if policy.rules and not self._guard:|if False:|tests/test_guard.py
 src/breakwater/mcp/proxy.py|raise Withheld from e|return result|tests/test_guard.py -k withholds
 src/breakwater/mcp/proxy.py|, RedisError\) as e|) as e|tests/test_guard.py -k no_memory
-src/breakwater/cli.py|raise SystemExit\(f"\{r.tool\} has no argument|print(f"{r.tool} has no argument|tests/test_guard.py
+src/breakwater/cli.py|raise SystemExit\(f"\{r.tool\} has no argument|print(f"{r.tool} has no argument|tests/test_mcp.py -k looked_at
 src/breakwater/guard/guard.py|await self._store.add_sent\(key, arguments\)|pass|tests/test_guard.py -k laundered
 src/breakwater/guard/guard.py|and not result.is_error||tests/test_guard.py -k error_does_not
 src/breakwater/guard/guard.py|        if meta:|        if False:|tests/test_guard.py -k wherever
@@ -42,7 +42,6 @@ src/breakwater/guard/session.py|p.expire\(f"\{key\}:\{part\}", TTL_SECONDS\)|pas
 src/breakwater/guard/session.py|ex=APPROVAL_SECONDS|ex=TTL_SECONDS|tests/test_guard.py -k belongs
 src/breakwater/mcp/proxy.py|raise checked from e|raise|tests/test_guard.py -k wherever
 src/breakwater/guard/rules.py|before > len\(self._sent\)|False|tests/test_guard.py -k must_be_known
-src/breakwater/guard/session.py|if sent <= MAX_TEXTS and|if|tests/test_guard.py -k memory_that_is_full
 src/breakwater/guard/guard.py|if k not in \("decision", "approval"\)||tests/test_guard.py -k only_the_gateway
 src/breakwater/mcp/proxy.py|if policy.rules and isinstance\(arguments, dict\) and \(extra|if False and (extra|tests/test_guard.py -k undeclared
 src/breakwater/guard/rules.py|r"\\b\(\\w\+\)|r"(\\w+)|tests/test_guard.py -k hostile_values
@@ -52,9 +51,9 @@ src/breakwater/guard/rules.py|len\(str\(v\)\) > MAX_SCANNED|False|tests/test_gua
 src/breakwater/guard/rules.py|\(type\(v\), v\): v|v: v|tests/test_guard.py -k argument_rules
 src/breakwater/guard/rules.py|html.unescape\(unquote\(_unescaped\(text\)\)\)|unquote(_unescaped(text))|tests/test_guard.py -k vouch
 src/breakwater/guard/rules.py|Corpus\(\[_unescaped\(text\)\]\)|Corpus([text])|tests/test_guard.py -k as_a_whole
-src/breakwater/guard/session.py|return bool\(total <= MAX_TOTAL\)|return True|tests/test_guard.py -k limited_amount
-src/breakwater/guard/session.py|if len\(text\) > MAX_CHARS:|if False:|tests/test_guard.py -k limited_amount
-src/breakwater/guard/session.py|await self._redis.sismember\(name, text\) or||tests/test_guard.py -k limited_amount
+src/breakwater/guard/session.py|return bool\(total <= MAX_TOTAL\)|return True|tests/test_guard.py -k "limited_amount or limited_number"
+src/breakwater/guard/session.py|if len\(text\) > MAX_CHARS:|if False:|tests/test_guard.py -k "limited_amount or limited_number"
+src/breakwater/guard/session.py|await self._redis.sismember\(name, text\) or||tests/test_guard.py -k "limited_amount or limited_number"
 src/breakwater/guard/guard.py|if len\(text\) > MAX_RESULT:|if False:|tests/test_guard.py -k too_big
 src/breakwater/guard/guard.py|if len\(first.seen\) > MAX_PLACEHOLDERS:|if False:|tests/test_guard.py -k too_big
 src/breakwater/guard/guard.py|for b in result.content if b.meta\]|for b in []]|tests/test_guard.py -k wherever
@@ -69,3 +68,4 @@ src/breakwater/guard/rules.py|MAX_LAYERS = 6|MAX_LAYERS = 2|tests/test_guard.py 
 src/breakwater/guard/rules.py|return ""  # made|return text  # made|tests/test_guard.py -k searched_quickly
 src/breakwater/guard/rules.py|\(\?<!\\w\\.\{t\}\)||tests/test_guard.py
 src/breakwater/guard/rules.py|\(\?<!\[\\w@\+-\]\{t\}\)||tests/test_guard.py
+src/breakwater/cli.py|if stray := |if False and |tests/test_mcp.py -k looked_at

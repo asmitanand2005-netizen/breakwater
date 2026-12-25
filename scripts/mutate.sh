@@ -7,12 +7,13 @@ run() {
   local d="$tmp/$1"; mkdir "$d" || return; git archive HEAD | tar x -C "$d"
   mkdir "$d/.tools"; ln -s "$(readlink -f .tools)/detector" "$d/.tools/detector"
   IFS='|' read -r file pattern repl tests <<<"$2"
+  local args; eval "args=($tests)"  # they may hold quotes, and come from our own lists
   python3 - "$d/$file" "$pattern" "$repl" <<'P' || { echo "NO MATCH  $2"; return; }
 import re, sys
 s = open(sys.argv[1]).read(); n, k = re.subn(sys.argv[2], sys.argv[3], s, count=1)
 open(sys.argv[1], "w").write(n); sys.exit(k != 1)
 P
-  if (cd "$d" && PYTHONPATH=src:. "$OLDPWD/.venv/bin/python" -m pytest -q -x -n 2 --timeout=60 -p no:cacheprovider $tests >out.txt 2>&1)
+  if (cd "$d" && PYTHONPATH=src:. "$OLDPWD/.venv/bin/python" -m pytest -q -x -n 2 --timeout=60 -p no:cacheprovider "${args[@]}" >out.txt 2>&1)
   then echo "SURVIVED  $2"
   elif grep -q "^FAILED" "$d/out.txt"; then echo "caught    $2  <- $(grep -m1 -oE '^FAILED [^ ]+' "$d/out.txt")"
   # A set-up that breaks proves nothing about the tests: look at it by hand.

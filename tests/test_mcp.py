@@ -540,9 +540,20 @@ async def test_approving_needs_the_tool_that_was_looked_at(env, tmp_path, monkey
     for wrong in ("add@", "add@" + seen[:-1], "add@" + "0" * 64):
         code, out = await run("approve", "toy", "--tenant", "acme", wrong)
         assert code and "Nothing was approved" in out
+    rules = tmp_path / "rules.yaml"
+    for text, complaint in (
+        ("- {tool: toy.add, args: {amuont: {max: 5}}}", "has no argument amuont"),
+        ("- {tool: toy.web, effect: read}", "not being approved: toy.web"),
+    ):
+        rules.write_text(text)
+        code, out = await run("approve", "toy", "--tenant", "acme", "--rules", rules, f"add@{seen}")
+        assert code and complaint in out
     async with asyncpg.create_pool(env.dsn, min_size=1, max_size=1) as pool:
         assert await pool.fetchval("SELECT count(*) FROM tool_policy") == 0
     assert (await run("approve", "toy", "--tenant", "acme", f"add@{seen}"))[0] == 0
+    rules.write_text("- {tool: toy.add, args: {a: {max: 5}}}")
+    code, out = await run("approve", "toy", "--tenant", "acme", "--rules", rules, f"add@{seen}")
+    assert code == 0 and "with rules" in out and "no rule looks at: b" in out
 
 
 async def test_odd_refusals_are_logged(env):
