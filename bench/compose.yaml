@@ -1,0 +1,32 @@
+# One physical core per role (i7-10750H: cpus 2n and 2n+1 are the two threads of core n).
+#   core 0  OS, dockerd, postgres, jaeger     core 1  k6
+#   cores 2-3 the gateway under test (4 vCPU) core 4  mock provider     core 5  TTFT client
+name: breakwater-bench
+
+x-bench: &bench
+  build: {context: .., dockerfile: Dockerfile}
+  image: breakwater:bench
+
+services:
+  mock:
+    <<: *bench
+    command: python -m bench.mock_provider.server --workers 2
+    cpuset: "8-9"
+    ulimits: {nofile: 65536}
+
+  ttft:
+    <<: *bench
+    profiles: [tools]
+    cpuset: "10-11"
+    user: "${UID_GID:-1000:1000}"
+    volumes: ["./out:/out"]
+    ulimits: {nofile: 65536}
+
+  k6:
+    image: grafana/k6:2.4.0@sha256:3d8e5c7f1d53ec59408c2ffbd9943602a0985ffcbd4a2430ec00f3ffca89796e
+    profiles: [tools]
+    cpuset: "2-3"
+    user: "${UID_GID:-1000:1000}"
+    environment: {GOMAXPROCS: "2"}
+    volumes: ["./k6:/k6:ro", "./out:/out"]
+    ulimits: {nofile: 65536}
