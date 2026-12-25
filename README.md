@@ -48,6 +48,12 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
 - **After the first chunk:** the client already holds part of an answer, and another model would not continue the
   same sentence. The stream ends with an `error` event and no `[DONE]`. **This is not hidden and not retried.**
 - A provider and model that fail 10 of the last 20 calls are skipped for 30 seconds, then probed with 3 requests.
+- That holds under steady load. In a sudden burst many requests reach the failing provider before its breaker can
+  open, and the retry limit then refuses to double the load. Measured with one of two providers answering 500 after
+  200 ms and 4 workers: 99.2% success at 200 requests a second, 98.5% at 400, and 25% for 400 requests at the same instant.
+- A provider that hangs costs each caller up to `first_byte_timeout` (30 s by default). If your callers give up sooner,
+  set it below their timeout. Callers who give up after a second or more without a first streamed chunk move traffic away from that
+  provider, but do not open its breaker: otherwise one tenant could switch a provider off for all.
 - A 429 is not a failure. That provider is skipped until its `Retry-After` has passed.
 
 ## Limitations
@@ -55,7 +61,11 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
 - Breakers, latency averages and retry budgets live in each worker process. Four workers each learn about an outage.
 - Usage rows are written once a second; a killed process loses up to a second of them.
 - A revoked API key works for up to 60 seconds more, because key checks are cached.
-- Request fields outside the supported set (for example `logprobs`, `n`, `logit_bias`) are refused with a 400.
+- Latency is measured on streams only. A model that is never streamed is routed by cost alone.
+- A stream that ends early has no token counts from the provider. Its usage row is an estimate (4 characters a token),
+  marked `estimated`.
+- Request fields outside the supported set (for example `logprobs`, `n`, `logit_bias`) are refused with a 400. Fields that only some
+  providers have (penalties, `strict` tools, `parallel_tool_calls: false`) go to a provider that has them, or get a 400.
 - Prices in `breakwater.example.toml` were read by hand on 2026-12-25 and will go stale.
 
 ## Development

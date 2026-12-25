@@ -53,6 +53,11 @@ class RequestQuota:
             self._sent.popleft()
         return len(self._sent) < self._rpm
 
+    def available_in(self) -> float:
+        if self.available():
+            return 0.0
+        return self._sent[0] + 60 - self._clock() if self._sent else 60.0
+
     def take(self) -> None:
         if self._rpm is not None:
             self._sent.append(self._clock())
@@ -69,4 +74,4 @@ class Health:
         return now >= self.limited_until and self.quota.available() and self.breaker.available()
 
     def usable_in(self, now: float) -> float:
-        return max(self.limited_until - now, self.breaker.retry_in, 0.0)
+        return max(self.limited_until - now, self.breaker.retry_in, self.quota.available_in(), 0.0)

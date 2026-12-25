@@ -1,6 +1,7 @@
 """gRPC in front of the same core. Errors carry the REST error code in trailing metadata."""
 
 import contextlib
+import logging
 import secrets
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from typing import Any
@@ -12,11 +13,12 @@ from opentelemetry.trace import SpanKind
 from breakwater.core.errors import GatewayError
 from breakwater.core.pipeline import Call, Gateway
 from breakwater.transport import convert
-from breakwater.transport.rest import MAX_BODY
+from breakwater.transport.rest import INTERNAL, MAX_BODY
 from breakwater.v1 import gateway_pb2 as pb
 from breakwater.v1 import gateway_pb2_grpc as rpc
 
 tracer = trace.get_tracer("breakwater")
+log = logging.getLogger("breakwater")
 S = grpc.StatusCode
 STATUS = {
     400: S.INVALID_ARGUMENT, 401: S.UNAUTHENTICATED, 403: S.PERMISSION_DENIED, 404: S.NOT_FOUND,
@@ -50,6 +52,10 @@ class Service(rpc.GatewayServiceServicer):
                 if e.retry_after is not None:
                     trailing.append(("retry-after", str(max(1, round(e.retry_after)))))
                 await context.abort(STATUS.get(e.status, S.UNKNOWN), e.message, tuple(trailing))
+            except Exception:
+                log.exception("request %s failed", request_id)
+                span.set_attribute("error.type", INTERNAL.code)
+                await context.abort(S.INTERNAL, INTERNAL.message, (("breakwater-error-code", INTERNAL.code),))
 
     async def CreateChatCompletion(
         self, request: pb.CreateChatCompletionRequest, context: Any

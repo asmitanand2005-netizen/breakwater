@@ -3,6 +3,7 @@
 import asyncio
 import email.utils
 import json
+import math
 import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing
@@ -15,6 +16,8 @@ from breakwater.core.errors import Kind, UpstreamError
 from breakwater.core.model import ChatChunk, ChatCompletion, ChatRequest, StreamOptions
 
 MAX_REPLY = 32 * 2**20
+MAX_EVENT = 4 * 2**20
+MAX_RETRY_AFTER = 3600.0  # longer or nonsensical hints must not switch a provider off for good
 
 
 class Provider(Protocol):
@@ -39,13 +42,13 @@ def retry_after_seconds(value: str | None) -> float | None:
     if not value:
         return None
     try:
-        return max(0.0, float(value))
+        seconds = float(value)
     except ValueError:
-        pass
-    try:
-        return max(0.0, email.utils.parsedate_to_datetime(value).timestamp() - time.time())
-    except ValueError:
-        return None
+        try:
+            seconds = email.utils.parsedate_to_datetime(value).timestamp() - time.time()
+        except (ValueError, TypeError, OverflowError):
+            return None
+    return min(max(0.0, seconds), MAX_RETRY_AFTER) if math.isfinite(seconds) else None
 
 
 def error_message(body: bytes) -> str:
@@ -58,9 +61,10 @@ def error_message(body: bytes) -> str:
 
 
 def classify(status: int, retry_after: float | None, message: str, provider: str) -> UpstreamError:
+    # Provider texts are passed on only for a bad request. Others can name our account there.
     if status == 429:
         return UpstreamError(
-            Kind.RATE_LIMITED, f"{provider} is rate limiting: {message}", status=429,
+            Kind.RATE_LIMITED, f"{provider} is rate limiting", status=429,
             code="rate_limit_exceeded", retry_after=retry_after, upstream_status=status,
         )  # fmt: skip
     if status in (401, 402, 403, 404):
@@ -131,13 +135,21 @@ class HTTPProvider:
             return resp
         async with resp:
             raw = await resp.content.read(65536)
+        if resp.status == 400 and b"API_KEY_INVALID" in raw:  # Gemini's way of saying 401
+            raise classify(401, None, "", self.name)
         wait = retry_after_seconds(resp.headers.get("Retry-After"))
         raise classify(resp.status, wait, error_message(raw), self.name)
 
     async def _post(self, url: str, body: bytes) -> bytes:
         try:
             async with await self._open(url, body) as resp:
-                return await resp.read()
+                parts, size = [], 0
+                async for part in resp.content.iter_any():
+                    parts.append(part)
+                    size += len(part)
+                    if size > MAX_REPLY:
+                        raise UpstreamError(Kind.RETRYABLE, f"{self.name} sent more than {MAX_REPLY} bytes")
+                return b"".join(parts)
         except (aiohttp.ClientError, TimeoutError, OSError) as e:
             raise self._broken(e) from e
 
@@ -145,7 +157,12 @@ class HTTPProvider:
         """The data of each server-sent event. Comments and other fields are skipped."""
         try:
             async with await self._open(url, body) as resp, aclosing(sse_data(resp.content.iter_any())) as it:
-                async for data in it:
+                while True:
+                    # Comment lines ("still working") reset the read timeout, so real events have their own.
+                    async with asyncio.timeout(self._first_byte + self._idle):
+                        data = await anext(it, None)
+                    if data is None:
+                        return
                     yield data
         except (aiohttp.ClientError, TimeoutError, OSError) as e:
             raise self._broken(e) from e
@@ -159,6 +176,8 @@ async def sse_data(parts: AsyncIterator[bytes]) -> AsyncGenerator[bytes]:
     rest = b""
     async for part in parts:
         *lines, rest = (rest + part).split(b"\n")
+        if len(rest) > MAX_EVENT:
+            raise UpstreamError(Kind.RETRYABLE, f"the provider sent a line of more than {MAX_EVENT} bytes")
         for line in lines:
             if line.startswith(b"data:"):
                 yield line[5:].strip()
@@ -169,7 +188,8 @@ class _StreamError(msgspec.Struct):
 
 
 class OpenAICompatible(HTTPProvider):
-    supports = frozenset({"tools", "vision", "remote_image", "json_object", "json_schema"})
+    supports = frozenset({"tools", "vision", "remote_image", "json_object", "json_schema", "penalties",
+                          "single_tool_call", "strict_tools"})  # fmt: skip
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)

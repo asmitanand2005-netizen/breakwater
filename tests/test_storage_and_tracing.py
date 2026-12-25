@@ -9,6 +9,7 @@ import pytest
 from bench.count_traces import count
 from breakwater.authz import keys
 from breakwater.db import migrate
+from breakwater.telemetry.usage import UsageRow, UsageWriter
 from tests.conftest import chat_body, deployment, provider, run_gateway
 
 
@@ -115,3 +116,56 @@ async def test_one_request_is_one_connected_trace_in_jaeger(mock):
     assert attr(failed)["error.type"] == "500" and attr(good)["gen_ai.operation.name"] == "chat"
     assert "gen_ai.response.time_to_first_chunk" in attr(good)
     assert (await asyncio.to_thread(count, "breakwater", "http://127.0.0.1:56686"))["traces"] >= 1
+
+
+def row(i, **kw):
+    fields = dict(request_id=str(i), tenant="t", model="m", provider="p", tokens_in=1, tokens_out=1,
+                  estimated=False, cost=0.0, overhead_ms=None, status="ok", stream=False)  # fmt: skip
+    return UsageRow(**fields | kw)
+
+
+async def test_one_bad_usage_row_costs_only_itself(database):
+    async with asyncpg.create_pool(database, min_size=1, max_size=2) as pool:
+        w = UsageWriter(pool)
+        w.start()
+        for i in range(50):
+            w.add(row(i))
+        w.add(row("nul", model="a\0b"))
+        w.add(row("big", tokens_in=2**70))
+        w.add(row("many", tokens_in=2**40))
+        await asyncio.sleep(1.3)
+        for i in range(50, 100):  # the writer is still alive
+            w.add(row(i))
+        await w.close()
+        assert await pool.fetchval("SELECT count(*) FROM usage") == 101 and w.dropped == 2
+
+
+async def test_closing_during_a_flush_loses_nothing(database):
+    async with asyncpg.create_pool(database, min_size=1, max_size=3) as pool:
+        w = UsageWriter(pool)
+        w.start()
+        async with pool.acquire() as db, db.transaction():
+            await db.execute("LOCK TABLE usage IN ACCESS EXCLUSIVE MODE")
+            for i in range(100):
+                w.add(row(i))
+            await asyncio.sleep(1.2)  # the flush now waits for the lock
+            closing = asyncio.create_task(w.close())
+            await asyncio.sleep(0.2)
+        await closing
+        assert await pool.fetchval("SELECT count(*) FROM usage") == 100
+
+
+async def test_cut_streams_are_counted_with_an_estimate_and_unknown_models_are_not_stored(secured, mock):
+    g, pool = secured
+    auth = {"Authorization": f"Bearer {await keys.create_key(pool, 'acme')}"}
+    url = f"{g.url}/v1/chat/completions"
+    await mock.set("a", delay_ms=0, chunk_ms=20, chunks=500)
+    async with mock.http.post(url, json=chat_body(stream=True), headers=auth) as r:
+        await asyncio.sleep(0.5)
+        r.close()
+    async with mock.http.post(url, json=chat_body("a\0b"), headers=auth) as r:
+        assert r.status == 404
+    await asyncio.sleep(1.5)
+    cut, unknown = await pool.fetch("SELECT * FROM usage ORDER BY id")
+    assert cut["status"] == "client_closed" and cut["estimated"] and cut["tokens_out"] > 5 and cut["cost"] > 0
+    assert unknown["model"] == "(unknown)"

@@ -27,6 +27,10 @@ from breakwater.telemetry.usage import UsageRow
 
 tracer = trace.get_tracer("breakwater")
 
+# Seconds without a first byte after which a caller giving up says something about the provider.
+# Without streaming the first byte comes only after the whole answer, so silence is normal for longer.
+GAVE_UP_STREAM, GAVE_UP_UNARY = 1.0, 10.0
+
 
 @dataclass(slots=True)
 class Call:
@@ -57,6 +61,7 @@ class ChatStream:
         self._usage: Usage | None = None
         self._status = "client_closed"  # unless we learn otherwise
         self._saw_content = False
+        self._received = 0  # characters, to estimate the cost of a stream that ends early
         self._closed = False
 
     def __aiter__(self) -> "ChatStream":
@@ -83,6 +88,10 @@ class ChatStream:
                 ttft = time.perf_counter() - self._opened
                 self._dep.health.ttft.add(ttft)
                 self._attempt_span.set_attribute("gen_ai.response.time_to_first_chunk", ttft)
+            for c in chunk.choices:
+                self._received += len(c.delta.content or "")
+                for t in c.delta.tool_calls or ():
+                    self._received += len((t.function and t.function.arguments) or "")
             if chunk.usage:
                 self._usage = chunk.usage
                 if not self._req.wants_usage:
@@ -100,7 +109,13 @@ class ChatStream:
             await self._rest.aclose()
         finally:
             self._permit.release()
-            self._gw.finish(self._call, self._dep, self._req, self._usage, self._status, stream=True)
+            usage = self._usage or Usage(
+                prompt_tokens=estimate_input_tokens(self._req), completion_tokens=self._received // 4 + 1
+            )
+            self._gw.finish(
+                self._call, self._dep, self._req, usage, self._status, stream=True,
+                estimated=self._usage is None,
+            )  # fmt: skip
             _describe_usage(self._attempt_span, self._usage)
             self._attempt_span.end()
             self._span.end()
@@ -171,6 +186,9 @@ class Gateway:
         except GatewayError as e:
             self.finish(call, call.deployment, req, None, e.code, bool(req.stream))
             raise
+        except Exception:
+            self.finish(call, call.deployment, req, None, "internal_error", bool(req.stream))
+            raise
 
     async def _attempts[T](
         self, req: ChatRequest, call: Call, once: Callable[[Deployment, Permit, Any], Awaitable[T]]
@@ -230,15 +248,18 @@ class Gateway:
                 if wait is None:
                     raise
                 (broken if e.kind is Kind.FATAL else tried).add(dep.name)
+                if attempt + 1 == retry.MAX_ATTEMPTS:
+                    raise
                 # A rate limit is that provider's problem: only wait it out if there is nowhere else to go.
                 if e.kind is Kind.RATE_LIMITED and pick(tried | broken) is None:
                     if wait > retry.MAX_WAIT_FOR_RETRY_AFTER:
                         raise
                     await asyncio.sleep(max(wait, dep.health.limited_until - time.monotonic()))
-                elif attempt + 1 < retry.MAX_ATTEMPTS:
+                else:
                     await asyncio.sleep(retry.backoff(attempt))
             except BaseException:
                 permit.release()
+                self._note_given_up(dep, time.perf_counter() - began, bool(req.stream))
                 span.set_status(Status(StatusCode.ERROR, "cancelled"))
                 span.end()
                 raise
@@ -246,6 +267,15 @@ class Gateway:
                 call.upstream_s += time.perf_counter() - began
         assert last
         raise last
+
+    def _note_given_up(self, dep: Deployment, waited: float, stream: bool) -> None:
+        """The caller left before the first byte: this provider is at least that slow.
+
+        It moves traffic away through the latency score. It does not count against the breaker, or one
+        impatient tenant could switch a healthy provider off for everybody.
+        """
+        if waited >= (GAVE_UP_STREAM if stream else GAVE_UP_UNARY):
+            dep.health.ttft.add(waited)
 
     def _after_failure(self, e: UpstreamError, dep: Deployment, permit: Permit, attempt: int) -> float | None:
         """Update that deployment's health. Returns how long it asked us to wait, None for "do not retry"."""
@@ -269,16 +299,17 @@ class Gateway:
 
     def finish(
         self, call: Call, dep: Deployment | None, req: ChatRequest, usage: Usage | None, status: str,
-        stream: bool,
+        stream: bool, estimated: bool = False,
     ) -> None:  # fmt: skip
         usage = usage or Usage()
         total = time.perf_counter() - call.started
         with contextlib.suppress(Exception):  # accounting must never fail a request
             self._record(
                 UsageRow(
-                    request_id=call.request_id, tenant=call.tenant, model=req.model,
+                    request_id=call.request_id, tenant=call.tenant,
+                    model=req.model if req.model in self.models else "(unknown)",  # callers can send anything
                     provider=dep.provider.name if dep else None,
-                    tokens_in=usage.prompt_tokens, tokens_out=usage.completion_tokens,
+                    tokens_in=usage.prompt_tokens, tokens_out=usage.completion_tokens, estimated=estimated,
                     cost=dep.cost(usage.prompt_tokens, usage.completion_tokens) if dep else 0.0,
                     # For a stream, upstream_s stops at the first chunk, so overhead is not defined.
                     overhead_ms=None if stream else max(0.0, total - call.upstream_s) * 1000,

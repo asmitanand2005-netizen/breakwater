@@ -130,7 +130,7 @@ async def test_retry_after_is_honoured_then_the_limited_provider_is_skipped(two,
 async def test_sole_provider_rate_limited_waits_or_reports(two, mock):
     await mock.set("a", fault="429", retry_after="1")
     status, _, headers, took = await ask(two, mock, "only-a")
-    assert status == 429 and 2 <= took < 3.5  # waited 1 s before each of two retries
+    assert status == 429 and 2 <= took < 2.8  # waited 1 s before each of two retries, not after the last
     await asyncio.sleep(1)
     await mock.set("a", fault="429", retry_after="30")
     status, _, headers, took = await ask(two, mock, "only-a")
@@ -216,3 +216,48 @@ async def test_stream_is_not_buffered(two, mock):
         async for _ in r.content.iter_any():
             arrivals.append(time.perf_counter() - t)
     assert arrivals[0] < 0.1 and arrivals[-1] > 0.45 and len(arrivals) >= 6
+
+
+@pytest.mark.parametrize("value", ["inf", "nan", "1e308"])
+async def test_nonsense_retry_after(two, mock, value):
+    await mock.set("a", fault="429", retry_after=value)
+    status, body, headers, _ = await ask(two, mock, "only-a")
+    assert status == 429 and json.loads(body)["error"]["code"] == "rate_limit_exceeded"
+    assert two.gateway.models["only-a"][0].health.usable_in(time.monotonic()) <= 3600
+
+
+async def test_deeply_nested_body_is_a_400(two, mock):
+    async with mock.http.post(f"{two.url}/v1/chat/completions", data=b'{"messages":' + b"[" * 50_000) as r:
+        assert r.status == 400 and "error" in await r.json()
+
+
+async def test_a_bug_still_gets_a_json_answer(two, mock, monkeypatch):
+    rows = []
+    monkeypatch.setattr(two.gateway, "_record", rows.append)
+    monkeypatch.setattr("breakwater.core.pipeline.choose", lambda *a: 1 / 0)
+    for stream in (False, True):
+        status, body, headers, _ = await ask(two, mock, stream=stream)
+        assert status == 500 and json.loads(body)["error"]["code"] == "internal_error"
+        assert b"division" not in body and headers["X-Request-Id"]
+    assert [r.status for r in rows] == ["internal_error"] * 2
+
+
+async def test_traffic_leaves_a_hanging_provider_when_callers_give_up(mock):
+    await mock.set("a", fault="hang")
+    await mock.set("b", delay_ms=0, chunk_ms=0)
+    cfg = {
+        "providers": {"a": provider(mock.url, "a"), "b": provider(mock.url, "b")},
+        "models": {"chat": [deployment("a", 1), deployment("b", 1.5)]},
+        "cost_weight": 0.5,
+    }
+    async with run_gateway(cfg) as g:
+        for d, seconds in zip(g.gateway.models["chat"], (0.05, 0.05), strict=True):
+            d.health.ttft.add(seconds)
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(1.2):
+                await ask(g, mock, stream=True)
+        await asyncio.sleep(0.1)
+        for _ in range(5):
+            assert (await asyncio.wait_for(ask(g, mock, stream=True), 1))[0] == 200
+        a = g.gateway.models["chat"][0].health.breaker
+        assert a._window.count(False) == 0  # callers cannot open the breaker for everyone

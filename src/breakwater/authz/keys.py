@@ -1,5 +1,6 @@
 """API keys for the model routes. MCP uses OAuth instead."""
 
+import asyncio
 import hashlib
 import secrets
 import time
@@ -40,9 +41,10 @@ class KeyStore:
         if hit and hit[0] > time.monotonic():
             return hit[1]
         try:
-            tenant = await self._pool.fetchval(
-                "SELECT tenant FROM api_key WHERE key_hash = $1 AND revoked_at IS NULL", digest, timeout=5
-            )
+            async with asyncio.timeout(5):  # also covers waiting for a free connection
+                tenant = await self._pool.fetchval(
+                    "SELECT tenant FROM api_key WHERE key_hash = $1 AND revoked_at IS NULL", digest
+                )
         except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError, TimeoutError) as e:
             raise GatewayError(503, "auth_unavailable", "Cannot check the API key right now", 1) from e
         if tenant is None:
