@@ -16,6 +16,12 @@
 - The breaker opens at the tenth failure in the last 20 calls without waiting for the window to fill: ten failures are already half of twenty.
 - Unknown request fields get a 400, because dropping them silently would mislead the caller.
 - An `api_key` table was added to PLAN.md's list; the key check needs somewhere to look.
+- PostgreSQL MCP server is DBHub 2.3.0: `postgres-mcp` 0.3.0 cannot be installed any more (it pins a package version that is gone) and 0.4.0 was hours old. The remote server is Microsoft Learn's, which needs no account.
+- Third-party versions are at least a few days old when pinned, and installed without their install scripts.
+- The audit head is published by a separate command, not by the gateway, so the signing key is not in the process that takes requests.
+- Tokens, not Host headers, protect the MCP endpoint: DNS rebinding needs credentials the browser adds by itself. Browser origins are still refused unless listed.
+- Rate-limited calls (429) and bad tokens (401) are not written to the audit chain: anyone could fill it with them.
+- An old server that does not say how long its tool list is valid gets 60 seconds, private to each user.
 
 # Reviewed decisions
 
@@ -98,3 +104,18 @@ Each was put to an independent read-only reviewer who was not told the preferred
 - **Trade-off:** each tenant pays for one failed request per worker and 30 s before it is moved.
 - **Reviewer's view:** agreed that (a) lets one tenant hurt the others, and called (b) worse. (d) came after that review.
 - **Undo:** `_note_given_up` and `_avoided` in `core/pipeline.py`.
+
+## D11. MCP access decisions
+- **Context:** PLAN.md asks for a 403 for a missing scope, but the SDK answers tool calls with HTTP 200 and an error inside.
+- **Options:** (a) write the protocol layer ourselves; (b) look at the body before the SDK does, decide there, send the 403, and have the tool handler decide again on what the SDK parsed; (c) return the refusal inside a 200.
+- **Choice:** (b). The handler's own decision is the protection; the look-ahead only picks the status code. A test turns the look-ahead off and checks that nothing gets through.
+- **Trade-off:** two policy reads and two hash checks per call.
+- **Undo:** remove the look-ahead in `mcp/proxy.py`; refusals then come back as (c).
+
+## D12. What the audit log keeps
+- **Options:** (a) full arguments and results; (b) redacted arguments, and only outcome and duration of the result; (c) hashes only.
+- **Choice:** (b). A row cannot be edited later without breaking the chain, so what should not be kept must not go in. Hashes of short values can be guessed, so (c) protects less than it seems and tells an investigator nothing.
+- **Trade-off:** the log cannot show what a tool returned, and redaction misses names and addresses.
+- **Undo:** the event dictionaries in `mcp/proxy.py`.
+
+D11 and D12 were not put to a reviewer before they were built. The stage 5 reviewer sees the code, not these notes.
