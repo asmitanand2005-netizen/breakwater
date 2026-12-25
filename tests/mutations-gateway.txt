@@ -26,7 +26,7 @@ src/breakwater/core/pipeline.py|dep.health.quota.take\(\)|pass|tests/test_pressu
 src/breakwater/core/pipeline.py|await asyncio.sleep\(retry.backoff\(attempt\)\)|pass|tests/test_pressure.py -k earn
 src/breakwater/core/pipeline.py|self._dep.health.ttft.add\(ttft\)|pass|tests/test_pressure.py -k quick
 src/breakwater/core/pipeline.py|self._budget.earn\(\)|pass|tests/test_pressure.py -k earn
-src/breakwater/core/pipeline.py|self._status = "interrupted"|pass|tests/test_pressure.py -k interrupted
+src/breakwater/core/pipeline.py|self._status, self._asked = "interrupted", None|self._asked = None|tests/test_pressure.py -k interrupted
 src/breakwater/transport/rest.py|if size > MAX_BODY:|if False:|tests/test_pressure.py -k body_size
 src/breakwater/authz/keys.py|if hit and hit\[0\] > time.monotonic\(\):|if hit:|tests/test_pressure.py -k runs_out
 src/breakwater/config.py|d.rpm // cfg.workers if|d.rpm if|tests/test_pressure.py -k split
@@ -56,7 +56,7 @@ src/breakwater/core/pipeline.py|in \(Kind.RATE_LIMITED, Kind.FATAL\)|in (Kind.RA
 src/breakwater/routing/breaker.py|len\(self._breaker._suspects\) >= SUSPECT_TENANTS|False|tests/test_pressure.py -k asks_once
 src/breakwater/routing/breaker.py|len\(self._breaker._suspects\) >= SUSPECT_TENANTS|True|tests/test_pressure.py -k flagged
 src/breakwater/routing/breaker.py|            self._breaker._streaming = True|            self.ok()|tests/test_pressure.py -k die_late
-src/breakwater/core/pipeline.py|self._status = "interrupted"\n                    self._permit.fail\(\)|self._status = "interrupted"\n                    self._permit.release()|tests/test_pressure.py -k count_against
+src/breakwater/core/pipeline.py|self._status, self._asked = "interrupted", None\n                    self._permit.fail\(\)|self._status, self._asked = "interrupted", None\n                    self._permit.release()|tests/test_pressure.py -k count_against
 src/breakwater/providers/base.py|= limit.expired\(\)|= True|tests/test_pressure.py -k count_against
 src/breakwater/core/pipeline.py|permit.suspect\(tenant\)|pass|tests/test_pressure.py -k free_the_probe
 src/breakwater/core/pipeline.py|            self._avoid_for\(tenant, dep\)\n        else|            pass\n        else|tests/test_pressure.py -k free_the_probe
@@ -65,7 +65,7 @@ src/breakwater/core/pipeline.py|if call.left_waiting else None|if True else None
 src/breakwater/core/pipeline.py|self._avoid\[tenant, d.name\] = now \+ AVOID_SECONDS|pass|tests/test_pressure.py -k finds_out
 src/breakwater/core/pipeline.py|or pick\(broken, True\)|or None|tests/test_pressure.py -k hold_up
 src/breakwater/core/pipeline.py|if self._asked is not None:|if False:|tests/test_pressure.py -k stalled
-src/breakwater/core/pipeline.py|chunk = await anext\(self._rest\)\n                    self._asked = None|chunk = await anext(self._rest)|tests/test_pressure.py -k stalled
+src/breakwater/core/pipeline.py|chunk = await anext\(self._rest\)\n                    self._asked = None|chunk = await anext(self._rest)|tests/test_pressure.py -k stops_reading
 src/breakwater/core/pipeline.py|permit.started\(\)\n                dep.health.answered\(\)|permit.started()\n                self.answered(call.tenant, dep)|tests/test_pressure.py -k stalled
 src/breakwater/core/pipeline.py|\[d for d in deployments if needs <= d.features\]\)|deployments)|tests/test_pressure.py -k prolong
 src/breakwater/core/pipeline.py|"ok", None\n                    self._permit.ok\(\)|"ok", None\n                    self._permit.release()|tests/test_pressure.py -k has_ended

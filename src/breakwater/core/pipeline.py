@@ -322,8 +322,8 @@ class Gateway:
     def note_given_up(self, tenant: str, dep: Deployment, waited: float) -> None:
         """The caller left while waiting for the first byte or the next one.
 
-        Its next requests try the other providers first. Only this tenant's: callers decide when to leave, so counting it against the provider's health
-        would let one of them switch a provider off for everybody.
+        Its next requests try the other providers first. Only this tenant's: callers decide when to leave,
+        so counting it against the provider's health would let one of them switch it off for everybody.
         """
         if waited >= GAVE_UP_AFTER:
             self._avoid_for(tenant, dep)

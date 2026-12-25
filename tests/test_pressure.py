@@ -8,11 +8,15 @@ import time
 
 import asyncpg
 import grpc
+import msgspec
 import pytest
 from aiohttp import web
+from opentelemetry import trace
 
 from breakwater.authz import keys
 from breakwater.config import Config, build_models
+from breakwater.core.model import ChatRequest
+from breakwater.core.pipeline import Call
 from breakwater.routing.health import Health
 from breakwater.telemetry.usage import UsageWriter
 from breakwater.v1 import gateway_pb2 as pb
@@ -436,7 +440,8 @@ async def test_a_tenant_that_left_a_stalled_stream_goes_elsewhere(two, mock):
     await mock.set("a", fault="hang_mid", fault_after=2, delay_ms=0, chunk_ms=0)
     await mock.set("b", delay_ms=0, chunk_ms=0)
 
-    async def impatient():
+    async def impatient(after=0.0):
+        await asyncio.sleep(after)
         with contextlib.suppress(TimeoutError):
             return (await asyncio.wait_for(ask(two, mock, stream=True), 1.3))[0]
 
@@ -445,12 +450,23 @@ async def test_a_tenant_that_left_a_stalled_stream_goes_elsewhere(two, mock):
     assert [await impatient() for _ in range(5)] == [200] * 5
     [key] = two.gateway._avoid
     two.gateway._avoid[key] = 0  # after the pause one request looks again, and its first chunk proves nothing
-    got = await asyncio.gather(*(impatient() for _ in range(6)))
+    got = await asyncio.gather(*(impatient(i / 10) for i in range(6)))
     assert got.count(None) == 1
     await mock.set("a", delay_ms=0, chunk_ms=300, chunks=6)  # slow but moving: stopping it says nothing
     two.gateway._avoid.clear()
     assert await impatient() is None
     await asyncio.sleep(0.1)
+    assert not two.gateway._avoid
+
+
+async def test_a_caller_that_stops_reading_does_not_blame_the_provider(two, mock):
+    await mock.set("a", delay_ms=0, chunk_ms=0)
+    req = msgspec.json.decode(json.dumps(chat_body(stream=True)), type=ChatRequest)
+    stream = await two.gateway.stream(req, Call("r", "ann", trace.INVALID_SPAN))
+    await anext(stream)
+    await anext(stream)
+    await asyncio.sleep(1.1)
+    await stream.close()
     assert not two.gateway._avoid
 
 
