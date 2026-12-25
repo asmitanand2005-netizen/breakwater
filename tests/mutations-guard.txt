@@ -5,7 +5,7 @@ src/breakwater/guard/guard.py|if "arguments" in self._cfg.layers else None|if Fa
 src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and suspicious:|tests/test_guard.py -k cannot_read
 src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and unreadable:|tests/test_guard.py -k poisoned
 src/breakwater/guard/guard.py|== "trusted" and not suspicious|== "trusted"|tests/test_guard.py -k poisoned
-src/breakwater/guard/guard.py|check.rules.returns == "trusted" and|True and|tests/test_guard.py -k web_taints
+src/breakwater/guard/guard.py|check.rules.returns == "trusted" and|True and|tests/test_guard.py -k laundered
 src/breakwater/guard/guard.py|"tool": tool, "args": arguments|"tool": tool|tests/test_guard.py -k one_call_once
 src/breakwater/guard/guard.py|if key and first.seen:|if False:|tests/test_guard.py -k placeholders
 src/breakwater/guard/session.py|getdel|get|tests/test_guard.py -k one_call_once
