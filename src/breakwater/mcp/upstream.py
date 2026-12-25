@@ -11,12 +11,16 @@ import os
 import sys
 import time
 from collections import OrderedDict, deque
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import anyio
 import httpx2
 from mcp import Client, ConnectionClosedError, MCPError, RequestTimeoutError, StdioServerParameters
+from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
 from mcp_types import CallToolResult, Tool
 
@@ -44,6 +48,25 @@ class OutcomeUnknown(Exception):
 class _Listing:
     tools: dict[str, Tool] = field(default_factory=dict)
     good_until: float = 0.0
+
+
+@asynccontextmanager
+async def _child(params: StdioServerParameters, ended: Callable[[], None]) -> AsyncGenerator[Any]:
+    """The SDK's connection to a child process, which also tells at once when the child is gone. The SDK
+    itself only says so to the next request."""
+    async with stdio_client(params) as (read, write), anyio.create_task_group() as tasks:
+        put, get = anyio.create_memory_object_stream[Any](0)
+
+        async def relay() -> None:
+            async with put:
+                async for message in read:
+                    await put.send(message)
+                ended()
+
+        tasks.start_soon(relay)
+        async with get:
+            yield get, write
+        tasks.cancel_scope.cancel()
 
 
 class Upstream:
@@ -77,12 +100,17 @@ class Upstream:
                 headers["Authorization"] = f"Bearer {os.environ[c.credential_env]}"
             http = httpx2.AsyncClient(headers=headers, timeout=httpx2.Timeout(c.timeout, connect=10))
             return streamable_http_client(c.url, http_client=http, keep_open_on_network_error=True)
-        return StdioServerParameters(
+        child = StdioServerParameters(
             command=sys.executable,
             args=["-I", "-S", LAUNCHER, str(c.memory_mb), *c.command],
             env={k: os.environ[k] for k in c.env},
             cwd=c.cwd,
         )
+        return _child(child, self._ended)
+
+    def _ended(self) -> None:
+        if self._client:
+            self._drop(self._client)
 
     async def _supervise(self) -> None:
         delay = 0.5

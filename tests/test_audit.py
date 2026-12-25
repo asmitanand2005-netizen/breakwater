@@ -169,6 +169,9 @@ async def test_rows_waiting_long_for_a_head_are_pointed_out(pool, database, keys
     await rebuild(pool)
     [r] = await verify(database, anchors, public)
     assert r.ok and r.waiting_minutes > 10
+    anchors += await anchor.publish(pool, private, clones[0])
+    [r] = await verify(database, anchors, public)
+    assert r.ok and r.waiting_minutes == 0
 
 
 async def test_a_chain_that_never_got_a_head_is_pointed_out(pool, database, keys, clones):

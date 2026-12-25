@@ -372,6 +372,21 @@ async def test_one_crash_counts_once_per_tenant(patient_env):
     assert status == 200 and '"2"' in text
 
 
+async def test_a_dead_server_is_noticed_and_restarted_without_waiting_for_a_call(patient_env):
+    env = patient_env
+    await env.approve("slow", "crash")
+    up = env.app.worker.mcp.upstreams["toy"]
+    task = asyncio.create_task(env.post(call("toy.slow", {"s": 4}), **named("toy.slow")))
+    while env.count("calls") < 1:
+        await asyncio.sleep(0.02)
+    task.cancel()
+    os.kill(int((env.state / "starts").read_text().split()[-1]), signal.SIGKILL)
+    async with asyncio.timeout(20):
+        while env.count("starts") < 2 or not up._ready.is_set():
+            await asyncio.sleep(0.02)
+    assert len(up._crashes["acme"]) == 1
+
+
 async def test_hanging_up_does_not_hide_a_crash(patient_env):
     env = patient_env
     await env.approve("slow")
