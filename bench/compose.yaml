@@ -11,7 +11,7 @@ x-bench: &bench
 x-gateway: &gateway
   cpuset: "4-7"
   cpus: 4
-  mem_limit: 8g
+  mem_limit: 16g  # LiteLLM asks for 4 GiB per worker; Breakwater gets the same
   ulimits: {nofile: 65536}
 
 x-tracing: &tracing
@@ -38,7 +38,7 @@ x-litellm: &litellm
     OTEL_ENDPOINT: http://jaeger:4318
   # Probed quickly at start, then almost never, so probes do not eat the gateway's CPU mid-run.
   healthcheck: &probe
-    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4000/health/readiness"]
+    test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:4000/health/readiness', timeout=5)"]
     start_period: 180s
     start_interval: 2s
     interval: 1h
@@ -62,9 +62,29 @@ services:
     <<: *litellm
     command: ["--config", "/cfg/config.yaml", "--port", "4000", "--num_workers", "4", "--run_granian"]
 
+  # LiteLLM's split deployment: inference routes in "gateway", key management in "backend".
+  # The backend only creates the key; it sits on the OS core, outside the gateway's budget.
+  litellm-migrations:
+    <<: *litellm
+    command: ["migrations"]
+    healthcheck: {disable: true}
+
+  litellm-backend:
+    <<: *litellm
+    cpuset: "0-1"
+    cpus: 2
+    command: ["backend"]
+    depends_on:
+      litellm-migrations: {condition: service_completed_successfully}
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:4001/health/readiness', timeout=5)"]
+
   litellm-gateway:
     <<: *litellm
     command: ["gateway"]
+    depends_on:
+      litellm-backend: {condition: service_healthy}
     environment:
       <<: *litellm-env
       LITELLM_PGBOUNCER_ENABLED: "true"

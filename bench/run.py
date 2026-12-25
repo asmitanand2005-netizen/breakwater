@@ -36,8 +36,8 @@ GATEWAY_CPUS = ("cpu4", "cpu5", "cpu6", "cpu7")
 MIN_SAMPLES_FOR_P99 = 10_000
 
 
-def sh(cmd: list[str], **kw: Any) -> str:
-    p = subprocess.run(cmd, capture_output=True, text=True, **kw)
+def sh(cmd: list[str], timeout: float = 240, **kw: Any) -> str:
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kw)
     if p.returncode:
         raise RuntimeError(f"{' '.join(cmd)}\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}")
     return p.stdout.strip()
@@ -153,11 +153,14 @@ def ttft_result(path: Path) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def measure(target: targets.Target, load: Load) -> dict[str, Any]:
+def measure(target: targets.Target, load: Load, evidence: bool = True) -> dict[str, Any]:
     """Start only this target, load it, stop it."""
     sh([*COMPOSE, "down", "-v", "--remove-orphans"])
     background = wait_idle()
-    sh([*COMPOSE, "up", "-d", "--wait", "mock", *target.services], env={**os.environ, **target.env})
+    sh(
+        [*COMPOSE, "up", "-d", "--wait", "--wait-timeout", "180", "mock", *target.services],
+        env={**os.environ, **target.env},
+    )
     try:
         key = target.prepare(lambda service, cmd: sh([*COMPOSE, "exec", "-T", service, *cmd]))
         time.sleep(target.settle_s)
@@ -185,7 +188,8 @@ def measure(target: targets.Target, load: Load) -> dict[str, Any]:
         for p, e in zip(procs, errs, strict=True):
             if p.returncode:
                 raise RuntimeError(f"load generator failed ({p.returncode}): {e}")
-        extra = target.after(lambda service, cmd: sh([*COMPOSE, "exec", "-T", service, *cmd]))
+        execute = lambda service, cmd: sh([*COMPOSE, "exec", "-T", service, *cmd])  # noqa: E731
+        extra = target.after(execute) if evidence else {}
         run: dict[str, Any] = {
             "regular": k6_result(k6_out, load),
             "stream": ttft_result(ttft_out),
@@ -347,14 +351,15 @@ def main() -> None:
     ap.add_argument("--repeats", type=int, default=5)
     ap.add_argument("--warmup", type=int, default=60)
     ap.add_argument("--duration", type=int, default=300)
+    ap.add_argument("--no-evidence", action="store_true", help="skip counting usage rows and traces")
     ap.add_argument("--name", default="run", help="suffix for the result file")
     a = ap.parse_args()
     names = a.targets.split(",")
-    sh([*COMPOSE, "build", "mock"])
+    sh([*COMPOSE, "build", "mock"], timeout=900)
     suite = Suite(a, metadata(a))
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     # Anything shorter than the full protocol is kept apart so it cannot be mistaken for a result.
-    full = a.warmup >= 60 and a.duration >= 300 and a.repeats >= 5
+    full = not a.no_evidence and a.warmup >= 60 and a.duration >= 300 and a.repeats >= 5
     folder = BENCH / "results" if full else BENCH / "results" / "exploratory"
     suite.meta["full_protocol"] = full
     if full and suite.meta["git_dirty"]:
@@ -366,7 +371,7 @@ def main() -> None:
             for pos, name in enumerate(order):
                 log(f"repeat {repeat + 1}/{a.repeats} rate {rate} target {name}")
                 try:
-                    run = measure(targets.ALL[name], Load(rate, a.warmup, a.duration))
+                    run = measure(targets.ALL[name], Load(rate, a.warmup, a.duration), not a.no_evidence)
                 except Exception as e:
                     run = failed_run(e)
                 run = {"target": name, "rate": rate, "repeat": repeat, "position": pos} | run
