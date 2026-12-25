@@ -113,7 +113,7 @@ async def test_openrouter_comments_and_in_stream_error(canned):
     state["pieces"] = [b": OPENROUTER PROCESSING\n\n", b"data: " + json.dumps(chunk).encode() + b"\n\n",
                        b"data: " + json.dumps(err).encode() + b"\n\n"]  # fmt: skip
     p, got = OpenRouter("or", url, "k"), []
-    with pytest.raises(UpstreamError, match="Provider disconnected") as e:
+    with pytest.raises(UpstreamError, match="or failed mid-stream$") as e:
         async for c in p.stream(req(), "m"):
             got.append(c.choices[0].delta.content)
     await p.close()

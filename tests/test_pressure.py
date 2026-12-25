@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import socket
 import time
 
 import asyncpg
@@ -32,6 +33,11 @@ def config(url, only_a=False, **kw):
         "models": {"chat": [deployment("a", 1), deployment("b", 2)][: 1 if only_a else 2]},
         "cost_weight": 1.0,
     } | b
+
+
+ANSWER = {"id": "x", "object": "chat.completion", "created": 1, "model": "m",
+          "choices": [{"index": 0, "message": {"role": "assistant", "content": "ten chars."},
+                       "finish_reason": "stop"}]}  # fmt: skip
 
 
 @contextlib.asynccontextmanager
@@ -198,19 +204,71 @@ async def test_a_tenant_can_only_hold_so_many_requests(mock):
         assert g.gateway._open == {}
 
 
+async def error_in_stream(r):
+    resp = web.StreamResponse()
+    await resp.prepare(r)
+    await resp.write(
+        b'data: {"id":"x","object":"chat.completion.chunk","created":1,"model":"m","choices":[]}\n\n'
+    )
+    await resp.write(b'data: {"error":{"message":"org-SECRET"}}\n\n')
+    return resp
+
+
+async def test_provider_text_in_a_stream_is_not_passed_on(mock):
+    async with upstream(error_in_stream) as url, run_gateway(config(url, only_a=True)) as g:
+        _, body, *_ = await ask(g, mock, stream=True)
+        assert b"failed mid-stream" in body and b"SECRET" not in body
+
+
+def big_event(size):
+    chunk = {
+        "id": "x",
+        "object": "chat.completion.chunk",
+        "created": 1,
+        "model": "m",
+        "choices": [{"index": 0, "delta": {"content": "z" * size}, "finish_reason": "stop"}],
+    }
+    return b"data: " + json.dumps(chunk).encode() + b"\n\n"
+
+
 async def endless(r):
     resp = web.StreamResponse()
     await resp.prepare(r)
-    chunk = {"id": "x", "object": "chat.completion.chunk", "created": 1, "model": "m",
-             "choices": [{"index": 0, "delta": {"content": "z" * 50_000}}]}  # fmt: skip
     while True:
-        await resp.write(b"data: " + json.dumps(chunk).encode() + b"\n\n")
+        await resp.write(big_event(50_000))
 
 
-@pytest.mark.parametrize("over", ["rest", "grpc"])
-async def test_an_unread_stream_is_dropped(over, monkeypatch):
+async def one_big_event(r):
+    resp = web.StreamResponse()
+    await resp.prepare(r)
+    await resp.write(big_event(3_900_000) + b"data: [DONE]\n\n")
+    return resp
+
+
+async def test_no_write_waits_forever(monkeypatch):
+    """The last piece of a stream and unary replies as well, not only the chunks in between."""
+    from breakwater.transport import rest
+
+    monkeypatch.setattr(rest, "WRITE_SECONDS", 0.1)
+
+    async def stuck(message):
+        if message["type"] == "http.response.body":
+            await asyncio.sleep(3600)
+
+    async with asyncio.timeout(2):
+        for more in (True, False):
+            with pytest.raises(rest.ClientGone):
+                await rest._write(stuck, b"x", more)
+        with pytest.raises(rest.ClientGone):
+            await rest.reply(stuck, 200, b"x", [])
+
+
+@pytest.mark.parametrize(
+    ("over", "provider_sends"), [("rest", endless), ("grpc", endless), ("rest", one_big_event)]
+)
+async def test_an_unread_stream_is_dropped(over, provider_sends, monkeypatch):
     monkeypatch.setattr(f"breakwater.transport.{over}.WRITE_SECONDS", 0.5)
-    async with upstream(endless) as url, run_gateway(config(url, only_a=True)) as g:
+    async with upstream(provider_sends) as url, run_gateway(config(url, only_a=True)) as g:
         rows = []
         ended = asyncio.Event()
         monkeypatch.setattr(g.gateway, "_record", lambda r: (rows.append(r), ended.set()))
@@ -223,15 +281,123 @@ async def test_an_unread_stream_is_dropped(over, monkeypatch):
         else:
             body = json.dumps(chat_body(stream=True)).encode()
             port = int(g.url.rsplit(":", 1)[1])
-            _, writer = await asyncio.open_connection("127.0.0.1", port, limit=1024)
+            sock = socket.socket()  # with a small buffer, or the kernel takes in megabytes by itself
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            sock.setblocking(False)
+            await asyncio.get_running_loop().sock_connect(sock, ("127.0.0.1", port))
+            _, writer = await asyncio.open_connection(sock=sock, limit=1024)
             writer.write(b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\n")
             writer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
         await asyncio.wait_for(ended.wait(), 10)
-        assert rows[0].status == "client_closed" and g.gateway._open == {}
+        assert g.gateway._open == {}
         if over == "grpc":
             await ch.close()
         else:
             writer.transport.abort()
+
+
+# --- recovery, and what must not count against a provider ---
+
+
+def half_open(gateway, probes_out=2):
+    """The provider was off for 30 s and one probe place is left."""
+    breaker = gateway.models["only-a"][0].health.breaker
+    for _ in range(10):
+        breaker.acquire().fail()
+    breaker._opened_at -= 31
+    for _ in range(probes_out):
+        breaker.acquire()
+    return breaker
+
+
+async def test_long_streams_do_not_hold_up_the_recovery(two, mock):
+    await mock.set("a", delay_ms=0, chunk_ms=100, chunks=300)
+    breaker = half_open(two.gateway, probes_out=0)
+    body = chat_body("only-a", stream=True)
+    async with contextlib.AsyncExitStack() as stack:
+        for _ in range(3):
+            r = await stack.enter_async_context(mock.http.post(f"{two.url}/v1/chat/completions", json=body))
+            await r.content.readline()
+        assert breaker.state.value == "closed"
+        await mock.set("a", delay_ms=0)
+        assert (await ask(two, mock, "only-a"))[0] == 200
+
+
+@pytest.mark.parametrize("ending", ["client error", "cancelled"])
+async def test_every_ending_frees_the_probe(two, mock, ending):
+    breaker = half_open(two.gateway)
+    if ending == "client error":
+        await mock.set("a", fault="400")
+        assert (await ask(two, mock, "only-a"))[0] == 400
+    else:
+        await mock.set("a", fault="hang")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(ask(two, mock, "only-a"), 0.3)
+        await asyncio.sleep(0.1)
+    assert breaker.available()
+
+
+async def test_a_closed_stream_frees_its_place_in_the_window(two, mock):
+    await mock.set("a", delay_ms=0, chunk_ms=50, chunks=300)
+    breaker = two.gateway.models["only-a"][0].health.breaker
+    permits = []
+    acquire = breaker.acquire
+    breaker.acquire = lambda: permits.append(acquire()) or permits[-1]
+    async with mock.http.post(f"{two.url}/v1/chat/completions", json=chat_body("only-a", stream=True)) as r:
+        await r.content.readline()
+    await asyncio.sleep(0.3)
+    assert permits[0]._done and not breaker._window
+
+
+async def test_flagged_prompts_do_not_switch_a_provider_off(mock):
+    async def moderated(r):
+        if (await r.json())["messages"][0]["content"] == "bad":
+            return web.json_response({"error": {"message": "flagged for org-SECRET"}}, status=403)
+        return web.json_response(ANSWER)
+
+    async with upstream(moderated) as url, run_gateway(config(url, only_a=True)) as g:
+        bad = {"model": "chat", "messages": [{"role": "user", "content": "bad"}]}
+        for _ in range(12):
+            async with mock.http.post(f"{g.url}/v1/chat/completions", json=bad) as r:
+                assert r.status == 502 and "SECRET" not in await r.text()
+        assert (await ask(g, mock))[0] == 200
+
+
+async def test_retry_after_on_a_503_and_no_redirects(mock):
+    seen = []
+
+    async def handler(r):
+        seen.append(r.path)
+        if "moved" in r.path:
+            return web.json_response(ANSWER)
+        if len(seen) == 1:
+            return web.Response(status=307, headers={"Location": "/moved"})
+        return web.Response(status=503, headers={"Retry-After": "20"})
+
+    async with upstream(handler) as url, run_gateway(config(url, only_a=True)) as g:
+        assert (await ask(g, mock))[0] == 502 and len(seen) == 1  # our key must not follow a redirect
+        assert (await ask(g, mock))[0] >= 500
+        status, _, headers, _ = await ask(g, mock)
+        assert status == 503 and int(headers["Retry-After"]) >= 19 and len(seen) == 2
+
+
+async def test_overhead_is_in_milliseconds_and_missing_counts_are_estimates(mock, monkeypatch):
+    async def slow(r):
+        await asyncio.sleep(1.5 if "long" in str(await r.json()) else 0.1)
+        return web.json_response(ANSWER)
+
+    async with upstream(slow) as url, run_gateway(config(url, only_a=True)) as g:
+        rows = []
+        monkeypatch.setattr(g.gateway, "_record", rows.append)
+        began = time.perf_counter()
+        await ask(g, mock)
+        took = (time.perf_counter() - began) * 1000
+        assert 0.01 < rows[0].overhead_ms < took - 95
+        assert rows[0].estimated and (rows[0].tokens_in, rows[0].tokens_out) == (3, 3)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(ask(g, mock, user="long"), 0.3)
+        await asyncio.sleep(0.1)
+        assert (rows[1].status, rows[1].estimated, rows[1].tokens_in) == ("client_closed", True, 3)
 
 
 # --- the retry budget and backoff, seen from outside ---

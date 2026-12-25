@@ -56,6 +56,7 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
 - That holds under steady load. In a sudden burst many requests reach the failing provider before its breaker can
   open, and the retry limit then refuses to double the load. Measured with one of two providers answering 500 after
   200 ms and 4 workers: 99.2% success at 200 requests a second, 98.5% at 400, and 25% for 400 requests at the same instant.
+  Failures that take longer to arrive cost more: with 500s after 5 s at 50 requests a second, 90% succeeded.
 - A provider that hangs costs each streaming caller up to `first_byte_timeout` (30 s by default), counted from the request
   to the first real event. Without streaming nothing arrives before the whole answer, so the limit there is `answer_timeout`
   (120 s): raise it if you expect longer answers. If your callers give up sooner, set both below their timeout.
@@ -63,6 +64,7 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
   tenant's next requests try the other providers first, for 30 seconds.
 - When a caller gives up after a second or more without a first byte, its tenant's next requests try
   the other providers first for 30 seconds. Other tenants are not affected: otherwise one could switch a provider off for all.
+- A 403 can mean that one prompt was flagged, so it moves the request on but affects only that tenant's routing.
 - A 429 is not a failure. That provider is skipped until its `Retry-After` has passed, and avoided for 1 to 30 seconds
   while it keeps refusing if another one can take over. Such a move does not use up the retry limit.
 - A tenant may have `tenant_concurrency` requests open per worker (500 by default), then gets a 429. A client that stops
@@ -127,10 +129,12 @@ the repository could replace both.
 - Breakers, latency averages and retry budgets live in each worker process. Four workers each learn about an outage.
 - Usage rows are written once a second; a killed process loses up to a second of them. If the connection breaks just after
   PostgreSQL stored a batch but before it said so, that batch is stored twice (same `request_id`).
-- A revoked API key works for up to 60 seconds more, because key checks are cached.
+- A revoked API key works for up to 60 seconds more, because key checks are cached. The other way round, when PostgreSQL
+  is unreachable for longer than that, model requests get a 503.
+- Decoding a request blocks its worker. A 17 MB gRPC message made of a million tiny ones held up others for seconds.
 - Latency is measured on streams only. A model that is never streamed is routed by cost alone. A dearer provider without
   any measurement is assumed to be as fast as the best one, so it is chosen only when the cheaper one is unavailable.
-- A stream that ends early has no token counts from the provider. Its usage row is an estimate (4 characters a token),
+- A request that is cancelled, a reply without counts and a stream that ends early have no token counts from the provider. Their usage rows are an estimate (4 characters a token),
   marked `estimated`.
 - Request fields outside the supported set (for example `logprobs`, `n`, `logit_bias`) are refused with a 400. Fields that only some
   providers have (penalties, `strict` tools, `parallel_tool_calls: false`) go to a provider that has them, or get a 400.
