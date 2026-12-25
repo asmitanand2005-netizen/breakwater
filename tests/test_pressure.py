@@ -65,6 +65,13 @@ async def test_a_rate_limited_provider_costs_nobody_an_answer(two, mock, retry_a
     assert two.gateway._budget.balance > 20  # which is still there for real failures
 
 
+async def test_a_burst_of_rate_limits_does_not_need_the_retry_budget(two, mock):
+    await mock.set("a", fault="429", delay_ms=200)
+    codes = await asyncio.gather(*(ask(two, mock) for _ in range(100)))
+    assert [c[0] for c in codes] == [200] * 100
+    assert two.gateway._budget.balance > 24
+
+
 def test_avoidance_grows_with_repeated_refusals_and_ends_with_an_answer():
     h = Health()
     lengths = []
