@@ -10,11 +10,11 @@ caught    src/breakwater/providers/gemini.py|and not p.thought||tests/test_provi
 caught    src/breakwater/authz/keys.py| AND revoked_at IS NULL||tests/test_storage_and_tracing.py -k keys  <- FAILED tests/test_storage_and_tracing.py::test_keys
 caught    src/breakwater/transport/convert.py|tool_choice=choice, |tool_choice=None, |tests/test_parity.py -k tool  <- FAILED tests/test_parity.py::test_requests[tools-unary]
 caught    src/breakwater/core/pipeline.py|tracer.start_as_current_span\("routing", root\)|tracer.start_as_current_span("routing", trace.set_span_in_context(trace.INVALID_SPAN))|tests/test_storage_and_tracing.py -k trace  <- FAILED
-caught    src/breakwater/telemetry/usage.py|rows = self._rows\[:\]|rows, self._rows = self._rows, []|tests/test_storage_and_tracing.py -k "usage"  <- no tests ran in 1.26s
 caught    src/breakwater/providers/base.py|if size > MAX_REPLY:|if False:|tests/test_providers.py -k oversized  <- FAILED tests/test_providers.py::test_oversized_replies_are_cut_off
 caught    src/breakwater/providers/base.py|if len\(rest\) > MAX_EVENT:|if False:|tests/test_providers.py -k oversized  <- FAILED tests/test_providers.py::test_oversized_replies_are_cut_off
 caught    src/breakwater/telemetry/usage.py|return await self._one_by_one\(db, len\(rows\)\)|raise|tests/test_storage_and_tracing.py -k bad_usage  <- FAILED tests/test_storage_and_tracing.py::test_one_bad_usage_row_costs_only_itse
+SURVIVED  src/breakwater/telemetry/usage.py|rows = self._rows\[:\]|rows, self._rows = self._rows, []|tests/test_storage_and_tracing.py -k flush
 caught    src/breakwater/providers/base.py|math.isfinite\(seconds\)|True|tests/test_providers.py -k retry_after  <- FAILED tests/test_providers.py::test_retry_after_formats
-SURVIVED  src/breakwater/transport/rest.py|except RecursionError as e:|except ZeroDivisionError as e:|tests/test_gateway_rest.py -k nested
+caught    src/breakwater/transport/rest.py|except RecursionError as e:|except ZeroDivisionError as e:|tests/test_gateway_rest.py -k nested  <- FAILED tests/test_gateway_rest.py::test_deeply_nested_body_is_a_400
 caught    src/breakwater/core/pipeline.py|dep.health.ttft.add\(waited\)|pass|tests/test_gateway_rest.py -k hanging  <- FAILED tests/test_gateway_rest.py::test_traffic_leaves_a_hanging_provider_when_callers_give_up
 caught    src/breakwater/core/pipeline.py|if attempt \+ 1 == retry.MAX_ATTEMPTS:|if False:|tests/test_gateway_rest.py -k sole  <- FAILED tests/test_gateway_rest.py::test_sole_provider_rate_limited_waits_or_reports
