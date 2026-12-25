@@ -1,10 +1,11 @@
 """What can be benchmarked, and how to start each one."""
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-Exec = Callable[[str, list[str]], str]
+Exec = Callable[[str, list[str]], str]  # run a command inside a service's container
 
 
 @dataclass
@@ -18,4 +19,54 @@ class Target:
     after: Callable[[Exec], dict[str, Any]] = lambda _: {}  # evidence collected once the load stops
 
 
-ALL: dict[str, Target] = {"direct": Target("http://mock:9000")}
+def psql(run: Exec, query: str) -> str:
+    return run("postgres", ["psql", "-U", "bench", "-d", "bench", "-Atc", query])
+
+
+def settled_count(run: Exec, query: str, limit_s: int = 100) -> int:
+    """Usage rows are written in batches; wait until the count stops moving."""
+    last, same = -1, 0
+    for _ in range(limit_s // 5):
+        now = int(psql(run, query))
+        same = same + 1 if now == last and now > 0 else 0
+        if same == 3:
+            break
+        last = now
+        time.sleep(5)
+    return last
+
+
+def traces_exported(run: Exec, service: str) -> int:
+    url = f"http://127.0.0.1:16686/api/traces?service={service}&limit=200000&lookback=1h"
+    return run("jaeger", ["wget", "-q", "-O", "-", url]).count('"spans":')
+
+
+def litellm(service: str) -> Target:
+    def prepare(run: Exec) -> str:
+        """One stored virtual key, as in LiteLLM's own benchmark; the master key only creates it."""
+        code = (
+            "import json,urllib.request as u;"
+            "r=u.Request('http://127.0.0.1:4000/key/generate',b'{}',"
+            "{'Authorization':'Bearer sk-bench-master','Content-Type':'application/json'});"
+            "print(json.load(u.urlopen(r))['key'])"
+        )
+        return run(service, ["python", "-c", code]).splitlines()[-1]
+
+    def after(run: Exec) -> dict[str, Any]:
+        return {
+            "usage_rows": settled_count(run, 'select count(*) from "LiteLLM_SpendLogs"'),
+            "traces": traces_exported(run, "litellm"),
+        }
+
+    return Target(f"http://{service}:4000", [service], prepare=prepare, after=after, settle_s=10)
+
+
+ALL: dict[str, Target] = {
+    "direct": Target("http://mock:9000"),
+    "litellm": litellm("litellm"),
+    "litellm-granian": litellm("litellm-granian"),
+    "litellm-gateway": litellm("litellm-gateway"),
+    "litellm-bare": Target(
+        "http://litellm-bare:4000", ["litellm-bare"], prepare=lambda _: "sk-bench-master", settle_s=10
+    ),
+}

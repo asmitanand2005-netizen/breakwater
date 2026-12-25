@@ -29,7 +29,11 @@ GRID = [*range(1, 100), 99.5, 99.9, 99.95, 99.99]
 STREAM_SHARE = 0.2
 LABEL = "provisional, WSL2 laptop"
 MAX_ERROR_RATE = 0.001
-MAX_BACKGROUND_CPU = 0.05
+# Per CPU, not averaged: one busy sibling thread on the mock's core moves p99 by several ms.
+MAX_BACKGROUND_CPU = {"cpu0": 0.15, "cpu1": 0.15}  # the OS core
+MAX_BACKGROUND_CPU_ELSEWHERE = 0.06
+GATEWAY_CPUS = ("cpu4", "cpu5", "cpu6", "cpu7")
+MIN_SAMPLES_FOR_P99 = 10_000
 
 
 def sh(cmd: list[str], **kw: Any) -> str:
@@ -58,17 +62,27 @@ def utilisation(a: dict[str, tuple[int, int]], b: dict[str, tuple[int, int]]) ->
     return {k: round((b[k][0] - a[k][0]) / max(1, b[k][1] - a[k][1]), 3) for k in a}
 
 
-def wait_idle(tries: int = 20) -> float:
-    """Refuse to measure while something else is using the CPU."""
-    busy = 1.0
+def too_busy(cpu: dict[str, float]) -> dict[str, float]:
+    return {
+        k: v for k, v in cpu.items()
+        if k != "cpu" and v > MAX_BACKGROUND_CPU.get(k, MAX_BACKGROUND_CPU_ELSEWHERE)
+    }  # fmt: skip
+
+
+def sample_cpu(seconds: float) -> dict[str, float]:
+    a = cpu_times()
+    time.sleep(seconds)
+    return utilisation(a, cpu_times())
+
+
+def wait_idle(tries: int = 20) -> dict[str, float]:
+    """Refuse to measure while something else is using any CPU."""
     for _ in range(tries):
-        a = cpu_times()
-        time.sleep(3)
-        busy = utilisation(a, cpu_times())["cpu"]
-        if busy < MAX_BACKGROUND_CPU:
-            return busy
-        log(f"  waiting for an idle CPU, now {busy:.1%}")
-    raise RuntimeError(f"CPU still {busy:.1%} busy; not measuring")
+        cpu = sample_cpu(4)
+        if not (busy := too_busy(cpu)):
+            return cpu
+        log(f"  waiting for idle CPUs, busy: {busy}")
+    raise RuntimeError(f"CPUs still busy: {busy}; not measuring")
 
 
 def quantiles(xs: list[float]) -> dict[str, float]:
@@ -104,7 +118,12 @@ class Suite:
 
     def save(self, complete: bool) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        doc = {"label": LABEL, "complete": complete, **self.meta, "summary": summarise(self.runs)}
+        doc = {
+            "label": LABEL,
+            "complete": complete,
+            **self.meta,
+            "summary": summarise(self.runs, self.args.repeats),
+        }
         self.path.write_text(json.dumps({**doc, "runs": self.runs}, indent=1) + "\n")
 
 
@@ -118,8 +137,7 @@ def k6_result(path: Path, load: Load) -> dict[str, Any]:
     return {
         "offered": offered, "ok": count("ok"), "failed": count("failed"), "timeouts": count("timeouts"),
         "dropped": count("dropped_iterations"),
-        "latency_ms": m["http_req_duration{scenario:measure}"]["values"],
-        "blocked_p99_ms": m["http_req_blocked{scenario:measure}"]["values"]["p(99)"],
+        "latency_ms": m["latency{scenario:measure}"]["values"],
     }  # fmt: skip
 
 
@@ -162,9 +180,7 @@ def measure(target: targets.Target, load: Load) -> dict[str, Any]:
         ]  # fmt: skip
         procs = [subprocess.Popen(c, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for c in (k6, ttft)]
         time.sleep(load.warmup + 2)
-        a = cpu_times()
-        time.sleep(max(1, load.duration - 4))
-        cpu = utilisation(a, cpu_times())
+        cpu = sample_cpu(max(1, load.duration - 4))
         errs = [p.communicate()[1].decode()[-1500:] for p in procs]
         for p, e in zip(procs, errs, strict=True):
             if p.returncode:
@@ -177,20 +193,34 @@ def measure(target: targets.Target, load: Load) -> dict[str, Any]:
         }
     finally:
         sh([*COMPOSE, "down", "-v", "--remove-orphans"])
-    run |= {"cpu_during": cpu, "background_cpu_before": background}
+    after = sample_cpu(4)
+    run |= {"cpu_during": cpu, "background_cpu_before": background, "background_cpu_after": after}
     run["valid"], run["why_invalid"] = validity(run)
+    # Load that started mid-run shows up afterwards, or on cores this target should leave alone.
+    noise = too_busy(after)
+    if not target.services:
+        noise |= too_busy({k: cpu[k] for k in GATEWAY_CPUS})
+    if noise:
+        run["valid"] = False
+        run["why_invalid"].append(f"other work on the CPU: {noise}")
     return run
+
+
+def failed_run(error: Exception) -> dict[str, Any]:
+    """A run that broke is a recorded invalid run, not a gap."""
+    return {"valid": False, "why_invalid": [f"{type(error).__name__}: {error}"[:1500]]}
 
 
 def validity(run: dict[str, Any]) -> tuple[bool, list[str]]:
     why = []
     if run["regular"]["dropped"]:
         why.append(f"{run['regular']['dropped']} dropped iterations")
-    offered = run["regular"]["offered"] + run["stream"]["offered"]
-    bad = offered - run["regular"]["ok"] - run["stream"]["ok"]
-    # constant-arrival-rate may place one arrival either side of the window edge
-    if bad > 2 and bad / offered >= MAX_ERROR_RATE:
-        why.append(f"{bad}/{offered} not successful")
+    for kind in ("regular", "stream"):  # separately, or the larger class hides failures in the smaller
+        offered = run[kind]["offered"]
+        bad = offered - run[kind]["ok"]
+        # constant-arrival-rate may place one arrival either side of the window edge
+        if bad > 1 and bad / offered >= MAX_ERROR_RATE:
+            why.append(f"{kind}: {bad}/{offered} not successful")
     return not why, why
 
 
@@ -201,7 +231,7 @@ METRICS: dict[str, Callable[[dict[str, Any], str], float]] = {
 }
 
 
-def summarise(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def summarise(runs: list[dict[str, Any]], planned: int) -> list[dict[str, Any]]:
     """Median and spread over repeats of the paired differences."""
     rows = []
     for rate in sorted({r["rate"] for r in runs}):
@@ -210,7 +240,8 @@ def summarise(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for name in dict.fromkeys(r["target"] for r in at):
             mine = [r for r in at if r["target"] == name]
             row: dict[str, Any] = {
-                "rate": rate, "target": name, "repeats": len(mine), "valid": sum(r["valid"] for r in mine),
+                "rate": rate, "target": name, "repeats": planned, "valid": sum(r["valid"] for r in mine),
+                "sustained": sum(r["valid"] for r in mine) == planned,
             }  # fmt: skip
             pairs = [r for r in mine if r["valid"] and direct.get(r["repeat"], {}).get("valid")]
             for metric, get in METRICS.items():
@@ -218,6 +249,9 @@ def summarise(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     vals = [get(r, p) for r in mine if r["valid"]]
                     if vals:
                         row[f"{metric}_{p}_ms"] = spread(vals)
+                    counts = [get(r, "count") for r in mine if r["valid"]]
+                    if counts:
+                        row[f"{metric}_samples_min"] = int(min(counts))
                     if name != "direct" and pairs:
                         added = [get(r, p) - get(direct[r["repeat"]], p) for r in pairs]
                         row[f"{metric}_added_{p}_ms"] = spread(added)
@@ -237,9 +271,14 @@ def spread(vals: list[float]) -> dict[str, Any]:
 def table(rows: list[dict[str, Any]]) -> str:
     def cell(row: dict[str, Any], key: str) -> str:
         v = row.get(key)
-        return (
-            f"{v['median']:.1f} [{v['min']:.1f}, {v['max']:.1f}]{' *' if v['unstable'] else ''}" if v else "-"
+        if not v:
+            return "-"
+        few = (
+            "p(99)" in key
+            and row[key.split("_added")[0].split("_p(")[0] + "_samples_min"] < MIN_SAMPLES_FOR_P99
         )
+        marks = " *" * v["unstable"] + " †" * few
+        return f"{v['median']:.1f} [{v['min']:.1f}, {v['max']:.1f}]{marks}"
 
     cols = {
         "regular p99": "regular_p(99)_ms", "added p99": "regular_added_p(99)_ms",
@@ -252,17 +291,33 @@ def table(rows: list[dict[str, Any]]) -> str:
         cells = [
             str(r["rate"]),
             r["target"],
-            f"{r['valid']}/{r['repeats']}",
+            f"{r['valid']}/{r['repeats']}{'' if r['sustained'] else ' NOT SUSTAINED'}",
             *(cell(r, k) for k in cols.values()),
         ]
         lines.append("| " + " | ".join(cells) + " |")
-    note = f"ms, median [min, max] over valid repeats; * = range over 10% of the median (unstable). {LABEL}."
+    note = (
+        "ms, median [min, max] over valid repeats; * = range over 10% of the median (unstable); "
+        f"† = under {MIN_SAMPLES_FOR_P99:,} samples per run, not a publishable p99. {LABEL}."
+    )
     return "\n".join([*lines, "", note])
 
 
 def metadata(a: argparse.Namespace) -> dict[str, Any]:
     dirty = bool(
-        sh(["git", "status", "--porcelain", "--", "src", "bench", "Dockerfile", "uv.lock"], cwd=ROOT)
+        sh(
+            [
+                "git",
+                "status",
+                "--porcelain",
+                "--",
+                "src",
+                "bench",
+                "Dockerfile",
+                "uv.lock",
+                ":!bench/results",
+            ],
+            cwd=ROOT,
+        )
     )
     cpu = next(x for x in Path("/proc/cpuinfo").read_text().splitlines() if x.startswith("model name"))
     config = json.loads(sh([*COMPOSE, "config", "--format", "json"]))["services"]
@@ -280,6 +335,7 @@ def metadata(a: argparse.Namespace) -> dict[str, Any]:
         },
         "definition": "added p99 = p99 via the gateway minus p99 direct to the mock, same repeat and rate",
         "pinning": {k: v.get("cpuset") for k, v in config.items()},
+        "bench_image": sh(["docker", "image", "inspect", "breakwater:bench", "--format", "{{.Id}}"]),
         "services": config,
     }  # fmt: skip
 
@@ -309,17 +365,19 @@ def main() -> None:
             order = names[repeat % len(names) :] + names[: repeat % len(names)]
             for pos, name in enumerate(order):
                 log(f"repeat {repeat + 1}/{a.repeats} rate {rate} target {name}")
-                run = measure(targets.ALL[name], Load(rate, a.warmup, a.duration))
+                try:
+                    run = measure(targets.ALL[name], Load(rate, a.warmup, a.duration))
+                except Exception as e:
+                    run = failed_run(e)
                 run = {"target": name, "rate": rate, "repeat": repeat, "position": pos} | run
                 suite.runs.append(run)
                 suite.save(complete=False)
-                log(
-                    f"  p99 {run['regular']['latency_ms']['p(99)']:.1f} ms, "
-                    f"ttft p99 {run['stream']['ttft_ms'].get('p(99)', math.nan):.1f} ms, "
-                    + ("valid" if run["valid"] else f"INVALID {run['why_invalid']}")
-                )
+                p99 = run.get("regular", {}).get("latency_ms", {}).get("p(99)", math.nan)
+                ttft = run.get("stream", {}).get("ttft_ms", {}).get("p(99)", math.nan)
+                verdict = "valid" if run["valid"] else f"INVALID {run['why_invalid']}"
+                log(f"  p99 {p99:.1f} ms, ttft p99 {ttft:.1f} ms, {verdict}")
     suite.save(complete=True)
-    print(table(summarise(suite.runs)))
+    print(table(summarise(suite.runs, a.repeats)))
     print(f"\nsaved {suite.path.relative_to(ROOT)}")
 
 

@@ -1,0 +1,22 @@
+# LiteLLM tuned with its production guide: https://docs.litellm.ai/docs/proxy/prod
+model_list:
+  - model_name: mock
+    litellm_params:
+      model: openai/mock
+      api_base: http://mock:9000/v1
+      api_key: sk-upstream
+      input_cost_per_token: 0.00000005
+      output_cost_per_token: 0.00000008
+litellm_settings:
+  set_verbose: false
+  json_logs: true
+  request_timeout: 600
+  callbacks: ["otel"]
+router_settings:
+  routing_strategy: simple-shuffle
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  proxy_batch_write_at: 60
+  database_connection_pool_limit: 10
+  disable_error_logs: true
+  allow_requests_on_db_unavailable: true

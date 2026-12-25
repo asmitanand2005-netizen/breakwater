@@ -1,7 +1,7 @@
 // Open-loop load for the regular (non-streaming) share of the traffic.
 // constant-arrival-rate keeps sending on schedule even when the server slows down.
 import http from 'k6/http';
-import { Counter } from 'k6/metrics';
+import { Counter, Trend } from 'k6/metrics';
 import exec from 'k6/execution';
 
 const RATE = Number(__ENV.RATE);
@@ -9,6 +9,8 @@ const WARMUP = Number(__ENV.WARMUP_S);
 const DURATION = Number(__ENV.DURATION_S);
 const VUS = Number(__ENV.VUS || Math.max(50, RATE * 2));
 
+// http_req_duration leaves out waiting for and opening a connection. A client feels both, so add them.
+const latency = new Trend('latency', true);
 const ok = new Counter('ok');
 const failed = new Counter('failed');
 const timeouts = new Counter('timeouts');
@@ -29,8 +31,7 @@ export const options = {
   summaryTrendStats: grid,
   // Thresholds that always pass; k6 only reports per-scenario numbers if one names them.
   thresholds: {
-    'http_req_duration{scenario:measure}': ['max>=0'],
-    'http_req_blocked{scenario:measure}': ['max>=0'],
+    'latency{scenario:measure}': ['max>=0'],
     'http_reqs{scenario:measure}': ['count>=0'],
     'dropped_iterations{scenario:measure}': ['count>=0'],
     'ok{scenario:measure}': ['count>=0'],
@@ -51,6 +52,7 @@ export default function () {
     messages: [{ role: 'user', content: `Request ${id}: say something short.` }],
   });
   const r = http.post(`${__ENV.BASE_URL}/v1/chat/completions`, body, params);
+  latency.add(r.timings.blocked + r.timings.duration);
   // Check the content, not just the status: a gateway returning an empty 200 must count as a failure.
   if (r.status === 200 && r.body && r.body.indexOf('quick brown fox') > 0) ok.add(1);
   else {

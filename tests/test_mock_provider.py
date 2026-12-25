@@ -95,3 +95,15 @@ async def test_fault_rate(mock_url, http):
     )
     codes = [(await post(http, mock_url, body())).status for _ in range(400)]
     assert 70 < codes.count(500) < 170
+
+
+async def test_unary_drop_and_hang_mid_and_bad_fault(mock_url, http):
+    with pytest.raises(aiohttp.ClientError):
+        await post(http, mock_url, body("mock-drop"))
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(post(http, mock_url, body("mock-hang_mid")), 0.5)
+    r = await http.post(f"{mock_url}/_mock/scenario", json={"provider": "a", "fault": "typo"})
+    assert r.status == 400
+    await asyncio.sleep(0.1)
+    counts = (await (await http.get(f"{mock_url}/_mock/stats")).json())["counts"]
+    assert counts["a.drop"] == 1 and counts["a.client_closed"] == 1  # only the hang was closed by us

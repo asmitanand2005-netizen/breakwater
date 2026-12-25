@@ -20,6 +20,8 @@ from typing import Any
 import uvloop
 from aiohttp import web
 
+FAULTS = ("429", "500", "400", "401", "hang", "drop", "hang_mid")
+
 
 @dataclass(frozen=True)
 class Scenario:
@@ -32,8 +34,11 @@ class Scenario:
     fault_after: int = 5  # chunks sent before drop / hang_mid
     tool_call: bool = False
 
+    def __post_init__(self) -> None:
+        if self.fault != "ok" and self.fault not in FAULTS:
+            raise ValueError(f"unknown fault {self.fault!r}")
 
-FAULTS = ("429", "500", "400", "401", "hang", "drop", "hang_mid")
+
 MODEL_SCENARIOS: dict[str, Scenario] = {
     **{f"mock-{f}": Scenario(fault=f) for f in FAULTS},
     "mock-fast": Scenario(delay_ms=0, chunk_ms=0),
@@ -113,7 +118,7 @@ async def chat(request: web.Request) -> web.StreamResponse:
 async def respond(
     request: web.Request, body: dict[str, Any], model: str, sc: Scenario, rec: dict[str, Any]
 ) -> web.StreamResponse:
-    if sc.fault == "hang":
+    if sc.fault == "hang" or (sc.fault == "hang_mid" and not body.get("stream")):
         await asyncio.sleep(3600)
     if sc.fault in ERRORS:
         code, message = ERRORS[sc.fault]
@@ -135,7 +140,7 @@ async def respond(
         if sc.fault == "drop":
             assert request.transport is not None
             request.transport.abort()
-            raise ConnectionResetError
+            return web.Response()  # never sent: the connection is already gone
         msg: dict[str, Any] = {"role": "assistant", "content": "".join(words)}
         if sc.tool_call:
             msg = {"role": "assistant", "content": None, "tool_calls": [TOOL_CALL]}
@@ -197,7 +202,10 @@ async def set_scenario(request: web.Request) -> web.Response:
     body = await request.json()
     provider = body.pop("provider", "default")
     if body:
-        request.app[STATE].scenarios[provider] = Scenario(**body)
+        try:
+            request.app[STATE].scenarios[provider] = Scenario(**body)
+        except (TypeError, ValueError) as e:
+            return web.json_response({"error": str(e)}, status=400)
     else:
         request.app[STATE].scenarios.pop(provider, None)
     return web.json_response({k: asdict(v) for k, v in request.app[STATE].scenarios.items()})
