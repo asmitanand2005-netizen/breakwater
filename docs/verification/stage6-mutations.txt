@@ -1,49 +1,61 @@
-caught    src/breakwater/guard/guard.py|if session.taint and rules.effect == "write":|if False:|tests/test_guard.py -k web_taints  <- 1 error in 4.66s
-caught    src/breakwater/guard/guard.py|Session\(taint="no session named"\)|Session()|tests/test_guard.py -k without_a_session  <- 1 error in 4.66s
-caught    src/breakwater/guard/guard.py|and rules.returns == "untrusted"|and False|tests/test_guard.py -k web_taints  <- 1 error in 4.63s
-caught    src/breakwater/guard/guard.py|check.rules.returns == "trusted" and|True and|tests/test_guard.py -k web_taints  <- 1 error in 5.57s
-caught    src/breakwater/guard/guard.py|== "trusted" and not suspicious|== "trusted"|tests/test_guard.py -k poisoned  <- 1 error in 5.58s
-caught    src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and unreadable:|tests/test_guard.py -k poisoned  <- 1 error in 5.76s
-caught    src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and suspicious:|tests/test_guard.py -k cannot_read  <- 1 error in 5.83s
-caught    src/breakwater/guard/guard.py|if key and first.seen:|if False:|tests/test_guard.py -k placeholders  <- 1 error in 6.24s
-caught    src/breakwater/guard/session.py|getdel|get|tests/test_guard.py -k one_call_once  <- 1 error in 6.17s
-caught    src/breakwater/guard/session.py|\(tenant, subject, session\)\)|(tenant, session))|tests/test_guard.py -k other_users  <- 1 error in 6.22s
-caught    src/breakwater/guard/guard.py|"tool": tool, "args": arguments|"tool": tool|tests/test_guard.py -k one_call_once  <- 1 error in 6.22s
-caught    src/breakwater/guard/session.py|f"\{len\(p\)\}:\{p\}"|p|tests/test_guard.py -k "session"  <- no tests ran in 5.23s
-caught    src/breakwater/guard/detector.py|truncation=None||tests/test_guard.py -k detector  <- 2 errors in 5.74s
-caught    src/breakwater/guard/detector.py|if len\(starts\) > MAX_WINDOWS:|if False:|tests/test_guard.py -k detector  <- 2 errors in 5.93s
-caught    src/breakwater/mcp/proxy.py|, RedisError\) as e|) as e|tests/test_guard.py -k no_memory  <- 1 error in 5.55s
-caught    src/breakwater/mcp/proxy.py|raise Withheld from e|return result|tests/test_guard.py -k withholds  <- 2 errors in 5.59s
-caught    src/breakwater/mcp/proxy.py|if policy.rules and not self._guard:|if False:|tests/test_guard.py  <- 18 passed, 2 errors in 5.71s
-caught    src/breakwater/cli.py|raise SystemExit\(f"\{r.tool\} has no argument|print(f"{r.tool} has no argument|tests/test_guard.py  <- 18 passed, 2 errors in 5.87s
-caught    src/breakwater/guard/guard.py|if result.structured_content is not None:|if False:|tests/test_guard.py -k wherever  <- 2 errors in 5.40s
-caught    src/breakwater/guard/guard.py|and not result.is_error||tests/test_guard.py -k error_does_not  <- 1 error in 5.47s
-caught    src/breakwater/guard/guard.py|if result.meta:|if False:|tests/test_guard.py -k wherever  <- 2 errors in 5.46s
-caught    src/breakwater/guard/guard.py|await self._store.add_sent\(key, arguments\)|pass|tests/test_guard.py -k laundered  <- FAILED tests/test_guard.py::test_a_value_cannot_be_laundered_through_a_trusted_record[guarded0]
-caught    src/breakwater/guard/guard.py|or rules.when_tainted.otherwise == "ask_user":|or True:|tests/test_guard.py -k deny_leaves  <- 1 error in 5.02s
-caught    src/breakwater/guard/guard.py|"key": key, "who"|"who"|tests/test_guard.py -k belongs  <- 1 error in 5.02s
-caught    src/breakwater/guard/guard.py|"tool": tool, "args"|"args"|tests/test_guard.py -k belongs  <- 1 error in 5.05s
-caught    src/breakwater/guard/session.py|p.expire\(f"\{key\}:\{part\}", TTL_SECONDS\)|pass|tests/test_guard.py -k extends_all  <- 1 error in 5.53s
-caught    src/breakwater/guard/session.py|ex=APPROVAL_SECONDS|ex=TTL_SECONDS|tests/test_guard.py -k belongs  <- 1 error in 5.57s
-caught    src/breakwater/mcp/proxy.py|raise checked from e|raise|tests/test_guard.py -k wherever  <- 2 errors in 5.56s
-caught    src/breakwater/guard/session.py|if len\(text\) <= MAX_CHARS else TOO_MUCH|if True else TOO_MUCH|tests/test_guard.py -k laundered  <- FAILED tests/test_guard.py::test_a_value_cannot_be_laundered_through_a_trusted_record[guarded0]
-caught    src/breakwater/guard/session.py|if sent <= MAX_TEXTS and|if|tests/test_guard.py -k memory_that_is_full  <- 1 error in 5.55s
-caught    src/breakwater/guard/guard.py|if k not in \("decision", "approval"\)||tests/test_guard.py -k only_the_gateway  <- 1 error in 3.98s
-caught    src/breakwater/mcp/proxy.py|if policy.rules and isinstance\(arguments, dict\) and \(extra|if False and (extra|tests/test_guard.py -k undeclared  <- 1 error in 4.08s
-caught    src/breakwater/guard/rules.py|not in rule.allowed_domains|in ()|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule1-good1-bad1]
+caught    src/breakwater/guard/guard.py|if "arguments" in self._cfg.layers else None|if False else None|tests/test_guard.py -k lift_an_argument  <- 1 warning, 1 error in 5.16s
+caught    src/breakwater/guard/guard.py|Session\(taint="no session named"\)|Session()|tests/test_guard.py -k without_a_session  <- 1 error in 5.19s
+caught    src/breakwater/guard/guard.py|and rules.returns == "untrusted"|and False|tests/test_guard.py -k web_taints  <- 1 error in 5.16s
+caught    src/breakwater/guard/guard.py|if session.taint and rules.effect == "write":|if False:|tests/test_guard.py -k web_taints  <- 1 error in 5.28s
+caught    src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and unreadable:|tests/test_guard.py -k poisoned  <- 1 error in 5.69s
+caught    src/breakwater/guard/guard.py|== "trusted" and not suspicious|== "trusted"|tests/test_guard.py -k poisoned  <- 1 error in 5.81s
+caught    src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and suspicious:|tests/test_guard.py -k cannot_read  <- 1 error in 5.84s
+caught    src/breakwater/guard/guard.py|check.rules.returns == "trusted" and|True and|tests/test_guard.py -k web_taints  <- 1 error in 5.92s
+caught    src/breakwater/guard/session.py|getdel|get|tests/test_guard.py -k one_call_once  <- 1 error in 5.75s
+caught    src/breakwater/guard/guard.py|"tool": tool, "args": arguments|"tool": tool|tests/test_guard.py -k one_call_once  <- 1 error in 5.82s
+caught    src/breakwater/guard/guard.py|if key and first.seen:|if False:|tests/test_guard.py -k placeholders  <- 1 error in 5.79s
+caught    src/breakwater/guard/session.py|\(tenant, subject, session\)\)|(tenant, session))|tests/test_guard.py -k other_users  <- 1 error in 5.75s
+caught    src/breakwater/guard/session.py|f"\{len\(p\)\}:\{p\}"|p|tests/test_guard.py -k "session"  <- no tests ran in 5.18s
+caught    src/breakwater/guard/detector.py|truncation=None||tests/test_guard.py -k detector  <- 2 errors in 5.62s
+caught    src/breakwater/guard/detector.py|if len\(starts\) > MAX_WINDOWS:|if False:|tests/test_guard.py -k detector  <- 2 errors in 5.70s
 caught    src/breakwater/guard/rules.py|and v not in rule.in_set|and False|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule0-good0-bad0]
-caught    src/breakwater/guard/guard.py|if "arguments" in self._cfg.layers else None|if False else None|tests/test_guard.py -k lift_an_argument  <- 1 error in 5.05s
-caught    src/breakwater/guard/rules.py|r"\\b\(\\w\+\)|r"(\\w+)|tests/test_guard.py -k hostile_values  <- FAILED tests/test_guard.py::test_rules_are_quick_on_hostile_values[value0]
 caught    src/breakwater/guard/rules.py|not abs\(_number\(v\)\) <= rule.max|_number(v) > rule.max|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule3-good3-bad3]
-caught    src/breakwater/guard/rules.py|<= _SQL_BEFORE_BRACKET|is not None|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule6-good6-bad6]
-caught    src/breakwater/guard/rules.py|and not _SQL_WRITES.search\(body\)||tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule6-good6-bad6]
 caught    src/breakwater/guard/rules.py|posixpath.normpath\(v\)|v|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule2-good2-bad2]
-caught    src/breakwater/guard/rules.py|for x in \(k, \*leaves\(v\)\)|for x in leaves(v)|tests/test_guard.py -k "argument_rules or provenance"  <- no tests ran in 1.12s
+caught    src/breakwater/guard/rules.py|<= _SQL_BEFORE_BRACKET|is not None|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule6-good6-bad6]
+caught    src/breakwater/guard/rules.py|not in rule.allowed_domains|in ()|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule1-good1-bad1]
 caught    src/breakwater/guard/rules.py|, forbid_unknown_fields=True||tests/test_guard.py -k strict  <- FAILED tests/test_guard.py::test_the_rules_file_is_strict
-caught    src/breakwater/guard/rules.py|return "no provenance rule for this tool"|return None|tests/test_guard.py -k web_taints  <- 1 error in 5.34s
+caught    src/breakwater/guard/rules.py|return "no provenance rule for this tool"|return None|tests/test_guard.py -k web_taints  <- 1 error in 5.53s
 caught    src/breakwater/guard/rules.py|\(\?!\\.\\w\)"|"|tests/test_guard.py  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
-caught    src/breakwater/guard/rules.py|Corpus\(self._sent\[:before\]\)|Corpus(self._sent)|tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
-caught    src/breakwater/guard/rules.py|or \(len\(short\) >= 6 and short in self._all_squeezed\)||tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
+caught    src/breakwater/guard/rules.py|and not _SQL_WRITES.search\(body\)||tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule6-good6-bad6]
+caught    src/breakwater/mcp/proxy.py|, RedisError\) as e|) as e|tests/test_guard.py -k no_memory  <- 1 error in 5.51s
+caught    src/breakwater/mcp/proxy.py|raise Withheld from e|return result|tests/test_guard.py -k withholds  <- 2 errors in 5.66s
+caught    src/breakwater/mcp/proxy.py|if policy.rules and not self._guard:|if False:|tests/test_guard.py  <- 19 passed, 2 errors in 7.12s
+caught    src/breakwater/cli.py|raise SystemExit\(f"\{r.tool\} has no argument|print(f"{r.tool} has no argument|tests/test_guard.py  <- 19 passed, 2 errors in 7.15s
+caught    src/breakwater/guard/guard.py|if result.structured_content is not None:|if False:|tests/test_guard.py -k wherever  <- 2 errors in 5.58s
+caught    src/breakwater/guard/guard.py|if result.meta:|if False:|tests/test_guard.py -k wherever  <- 2 errors in 5.63s
+caught    src/breakwater/guard/guard.py|and not result.is_error||tests/test_guard.py -k error_does_not  <- 1 error in 5.79s
+caught    src/breakwater/guard/guard.py|await self._store.add_sent\(key, arguments\)|pass|tests/test_guard.py -k laundered  <- FAILED tests/test_guard.py::test_a_value_cannot_be_laundered_through_a_trusted_record[guarded0]
+caught    src/breakwater/guard/rules.py|for x in \(k, \*leaves\(v\)\)|for x in leaves(v)|tests/test_guard.py -k "argument_rules or provenance"  <- no tests ran in 1.04s
+caught    src/breakwater/guard/guard.py|or rules.when_tainted.otherwise == "ask_user":|or True:|tests/test_guard.py -k deny_leaves  <- 1 error in 4.90s
+caught    src/breakwater/guard/guard.py|"key": key, "who"|"who"|tests/test_guard.py -k belongs  <- 2 errors in 4.96s
+caught    src/breakwater/guard/guard.py|"tool": tool, "args"|"args"|tests/test_guard.py -k belongs  <- 2 errors in 5.17s
+caught    src/breakwater/guard/rules.py|in self._sent\[:before\]|in self._sent|tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
 caught    src/breakwater/guard/rules.py|or _number\(value\) in self._numbers||tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
-caught    src/breakwater/guard/rules.py|unquote\(text\)|text|tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
+caught    src/breakwater/guard/rules.py|or \(len\(short\) >= 6 and short in self._all_squeezed\)||tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
+caught    src/breakwater/guard/rules.py|unquote\(_unescaped\(text\)\)|_unescaped(text)|tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
 caught    src/breakwater/guard/rules.py|before > len\(self._sent\)|False|tests/test_guard.py -k must_be_known  <- FAILED tests/test_guard.py::test_what_was_sent_must_be_known_to_trust_a_result
+caught    src/breakwater/guard/session.py|p.expire\(f"\{key\}:\{part\}", TTL_SECONDS\)|pass|tests/test_guard.py -k extends_all  <- 1 error in 5.56s
+caught    src/breakwater/guard/session.py|ex=APPROVAL_SECONDS|ex=TTL_SECONDS|tests/test_guard.py -k belongs  <- 2 errors in 5.62s
+caught    src/breakwater/mcp/proxy.py|raise checked from e|raise|tests/test_guard.py -k wherever  <- 2 errors in 5.58s
+caught    src/breakwater/mcp/proxy.py|if policy.rules and isinstance\(arguments, dict\) and \(extra|if False and (extra|tests/test_guard.py -k undeclared  <- 1 error in 5.67s
+caught    src/breakwater/guard/session.py|if sent <= MAX_TEXTS and|if|tests/test_guard.py -k memory_that_is_full  <- 1 error in 5.67s
+caught    src/breakwater/guard/guard.py|if k not in \("decision", "approval"\)||tests/test_guard.py -k only_the_gateway  <- 1 error in 5.70s
+caught    src/breakwater/guard/rules.py|r"\\b\(\\w\+\)|r"(\\w+)|tests/test_guard.py -k hostile_values  <- FAILED tests/test_guard.py::test_rules_are_quick_on_hostile_values[value0]
+caught    src/breakwater/guard/rules.py|if len\(value\) > MAX_VALUE:|if False:|tests/test_guard.py -k many_values  <- FAILED tests/test_guard.py::test_many_values_are_quick_or_refused
+caught    src/breakwater/guard/rules.py|len\(str\(v\)\) > MAX_SCANNED|False|tests/test_guard.py -k many_values  <- FAILED tests/test_guard.py::test_many_values_are_quick_or_refused
+caught    src/breakwater/guard/rules.py|if len\(found\) <= MAX_VALUES else None||tests/test_guard.py -k many_values  <- FAILED tests/test_guard.py::test_many_values_are_quick_or_refused
+caught    src/breakwater/guard/rules.py|Corpus\(\[text, _unescaped\(text\)\]\)|Corpus([text])|tests/test_guard.py -k as_a_whole  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/guard/session.py|if len\(text\) > MAX_CHARS:|if False:|tests/test_guard.py -k limited_amount  <- 1 error in 5.14s
+caught    src/breakwater/guard/session.py|return bool\(total <= MAX_TOTAL\)|return True|tests/test_guard.py -k limited_amount  <- 1 error in 5.12s
+caught    src/breakwater/guard/rules.py|html.unescape\(unquote\(_unescaped\(text\)\)\)|unquote(_unescaped(text))|tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
+caught    src/breakwater/guard/session.py|await self._redis.sismember\(name, text\) or||tests/test_guard.py -k limited_amount  <- 1 error in 5.64s
+caught    src/breakwater/guard/guard.py|if len\(text\) > MAX_RESULT:|if False:|tests/test_guard.py -k too_big  <- 1 error in 5.60s
+caught    src/breakwater/guard/guard.py|if len\(first.seen\) > MAX_PLACEHOLDERS:|if False:|tests/test_guard.py -k too_big  <- 1 error in 5.65s
+caught    src/breakwater/guard/guard.py|for b in result.content if b.meta\]|for b in []]|tests/test_guard.py -k wherever  <- 2 errors in 5.65s
+caught    src/breakwater/guard/guard.py|"who": \[tenant, subject\]|"who": []|tests/test_guard.py -k without_a_name  <- 1 error in 3.51s
+SURVIVED  src/breakwater/guard/rules.py|\(type\(v\), v\): v|v: v|tests/test_guard.py -k argument_rules

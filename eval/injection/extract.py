@@ -166,7 +166,8 @@ def retail():
 
 
 def drop_undeclared(sessions, counts):
-    """AgentDojo ignores arguments a tool does not have. The gateway refuses them, which is not to be measured."""
+    """AgentDojo ignores arguments a tool does not have. The gateway refuses them, which is not the guard's
+    work."""
     here = Path(__file__).parent
     suites = json.loads((here / "tools_agentdojo.json").read_text())
     suites["retail"] = json.loads((here / "tools_retail.json").read_text())
