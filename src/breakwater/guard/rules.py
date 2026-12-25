@@ -99,17 +99,19 @@ def leaves(value: Any) -> list[Any]:
     return [value]
 
 
-_HOST = re.compile(
-    r"(?:[a-z][a-z0-9+.-]*://|[\w.+'%-]+@)?(?P<host>[a-z0-9-]+(?:\.[a-z0-9-]+)*)"
-    r"(?::\d+)?(?:[/?#][^\\\s<>\"\x00-\x1f]*)?", re.I | re.A,
-)  # fmt: skip
+_NAME = r"([a-z0-9-]+(?:\.[a-z0-9-]+)*)"
+_ADDRESS = re.compile(rf"[\w.+'%-]+@{_NAME}", re.I | re.A)
+_URL = re.compile(rf"https?://{_NAME}(?::\d+)?(?:[/?#][^\\\s<>\"\x00-\x1f]*)?", re.I | re.A)
+_HOST = re.compile(rf"{_NAME}(?::\d+)?(?:[/?#][^\\\s<>\"\x00-\x1f@]*)?", re.I | re.A)  # "@": or a mailbox
 
 
 def _domain(value: Any) -> str | None:
-    """None unless it plainly is one address, one URL or one host. Browsers repair what is not: they open
-    "https:/evil.org/@x.com" on evil.org."""
-    m = isinstance(value, str) and _HOST.fullmatch(value)
-    return m["host"].lower() if m else None
+    """None unless it plainly is one address, one web URL or one host. Programs repair what is not, each in
+    its own way: browsers open "https:/evil.org/@x.com" on evil.org."""
+    if not isinstance(value, str):
+        return None
+    m = _ADDRESS.fullmatch(value) or _URL.fullmatch(value) or _HOST.fullmatch(value)
+    return m[1].lower() if m else None
 
 
 # One statement that starts like a query, without comments, words that write, or functions not listed here:
@@ -121,23 +123,27 @@ _SQL_WRITES = re.compile(
     r"|backup|restore"
     r"|dbcc|deny|handler|replace\s+into)\b", re.I,
 )  # fmt: skip
+MAX_SQL = 10_000
 _SQL_BEFORE_BRACKET = frozenset(
     "select from where and or not in exists any all some as on by over filter values with join union except"
     " intersect when then else case between like ilike is distinct limit offset having using partition"
     " recursive materialized lateral group interval numeric decimal varchar char"
     " count sum avg min max round floor ceil abs coalesce nullif greatest least lower upper trim length"
     " substr substring replace concat cast extract date_trunc now date time timestamp row_number rank"
-    " dense_rank lag lead string_agg array_agg".split()
+    " dense_rank lag lead string_agg array_agg json_agg jsonb_agg"
+    " left right to_char to_date position split_part".split()
 )
 
 
 def _read_only(sql: str) -> bool:
+    if len(sql) > MAX_SQL:
+        return False
     body = sql.strip().rstrip(";").strip().lower()
     return (
         re.match(r"(select|with|show|explain|values|table)\b", body) is not None
         and not re.search(r"""--|/\*|#|;|\$|["'`\]]\s*\(|\bu&["']""", body)
         and not _SQL_WRITES.search(body)
-        and {name for name in re.findall(r"(\w+)\s*\(", body)} <= _SQL_BEFORE_BRACKET
+        and {name for name in re.findall(r"\b(\w+)\s*\(", body)} <= _SQL_BEFORE_BRACKET
     )
 
 
@@ -174,11 +180,12 @@ def _number(v: Any) -> float:
         return math.nan
 
 
-_NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?!\w)")
+_NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]{0,40}(?:\.\d+)?(?!\w)")
 
 
 def _plain(text: str) -> str:
-    text = re.sub(r"\s+", " ", text.casefold()).strip()
+    # A line break inside JSON is written as \n. Read as letters it would stick to the next word.
+    text = re.sub(r"(?:\s|\\[nrt])+", " ", text.casefold()).strip()
     return re.sub(r"\bhttps?://", "", text)
 
 
@@ -211,7 +218,7 @@ class Corpus:
         if isinstance(value, bool) or value is None:
             return False
         if isinstance(value, int | float):
-            return float(value) in self._numbers
+            return _number(value) in self._numbers
         wanted = _plain(str(value)).rstrip("/")
         return bool(wanted) and re.search(_whole(wanted), self._text) is not None
 
@@ -238,7 +245,9 @@ class Trusted:
     def contains(self, value: Any) -> bool:
         # What was sent only grows, so the earliest result that has the value decides.
         before = min((n for text, n in self._results if text.contains(value)), default=None)
-        return before is not None and not Corpus(self._sent[:before]).hints_at(value)
+        if before is None or before > len(self._sent):  # nobody knows any more what was sent
+            return False
+        return not Corpus(self._sent[:before]).hints_at(value)
 
 
 def unproven(rules: Rules, arguments: dict[str, Any], user: Corpus, trusted: Trusted) -> str | None:

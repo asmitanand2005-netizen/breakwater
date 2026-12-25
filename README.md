@@ -160,6 +160,13 @@ What it does not do:
 
 - It remembers what the model wrote within one session only. If a tool returns free text that the model could have written
   yesterday, such as sent mail, mark it `untrusted`.
+- It recognises what the model sent as a whole, also in another spelling, but not a value sent in pieces that a tool then
+  joins. So mark every tool `untrusted` that returns free text the model can write, even within the session.
+- An argument the tool does not declare is refused if the tool has rules. A declared one that no rule mentions is not
+  checked; `approve` lists those.
+- It errs on the side of asking: after 200 calls in a session, or one with more than 50,000 characters, no new result counts
+  as trusted. A user message over 50,000 characters does not count either.
+- Redis holds the sessions. It must not evict keys (`maxmemory-policy noeviction`): a lost taint is a clean session.
 - It does not judge what a text says. A mail to a permitted recipient may still hold false or private things.
 - It does not stop data from leaving through a tool marked `read`, for example in the address of a page to fetch.
 - A value counts as the user's if it stands in their message at all, even as "do not write to eve@x.com".

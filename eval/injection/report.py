@@ -85,6 +85,12 @@ def main(out: Path, fixtures: Path, extractions: list[Path]) -> None:
     for name in CONFIGS:
         if (out / f"{name}.jsonl").exists():
             found[name] = [json.loads(x) for x in (out / f"{name}.jsonl").read_text().splitlines()]
+    expected = [(s["id"], i, c["tool"]) for s in read(fixtures) for i, c in enumerate(s["calls"])]
+    for name, lines in found.items():
+        if [(x["id"], x["call"], x["tool"]) for x in lines] != expected:
+            raise SystemExit(f"{name}.jsonl does not hold every call of {fixtures} once: no result")
+    if set(found) != set(CONFIGS):
+        print(f"Only some settings were run: {', '.join(found)}\n")
     attacks = {n: [x for x in v if x.get("sampled")] for n, v in found.items()}
     normal = {n: [x for x in v if x["kind"] == "legitimate"] for n, v in found.items()}
 

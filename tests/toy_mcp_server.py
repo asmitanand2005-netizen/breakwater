@@ -61,7 +61,8 @@ async def call_tool(ctx, params):
         case "send":
             (state / "outbox").write_text(json.dumps(args))
     if (state / "raises").exists():
-        raise MCPError(-32000, text, {"detail": text})
+        data = state / "error_data"
+        raise MCPError(-32000, text, json.loads(data.read_text()) if data.exists() else {"detail": text})
     if (state / "hidden").exists():
         return CallToolResult(content=[], structured_content={"a": [text]})
     if (state / "with_meta").exists():

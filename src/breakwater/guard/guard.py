@@ -55,7 +55,10 @@ class Guard:
     ) -> Check:
         key = self._store.key(tenant, subject, meta.session) if meta.session else None
         check = Check(key, rules)
-        if "arguments" in self._cfg.layers and (broken := violation(rules, arguments)):
+        broken = (
+            await asyncio.to_thread(violation, rules, arguments) if "arguments" in self._cfg.layers else None
+        )
+        if broken:
             check.blocked = f"argument rule, {broken}"
             return check
         # Without a session nothing is known about what the model has read, so assume the worst.
@@ -95,6 +98,7 @@ class Guard:
         """Scans and redacts the result. What this raises must keep the result from the caller."""
         texts = [b.text for b in result.content if isinstance(b, TextContent)]
         unreadable = len(texts) < len(result.content)
+        texts += [canonical_json({"": b.meta}) for b in result.content if b.meta]
         if result.structured_content is not None:
             texts.append(canonical_json({"": result.structured_content}))
         if result.meta:
@@ -114,7 +118,10 @@ class Guard:
 
     async def after_error(self, check: Check, tool: str, error: MCPError) -> MCPError:
         """An error of the tool server is read by the model like a result, so it is checked like one."""
-        said = {"message": error.error.message, "data": error.error.data}
+        data = error.error.data
+        if isinstance(data, dict):  # only the gateway may ask the host for an approval
+            data = {k: v for k, v in data.items() if k not in ("decision", "approval")}
+        said = {"message": error.error.message, "data": data}
         result = CallToolResult(content=[], structured_content=said, is_error=True)
         checked = (await self.after(check, tool, result)).structured_content or {}
         return MCPError(error.error.code, checked["message"], checked.get("data"))

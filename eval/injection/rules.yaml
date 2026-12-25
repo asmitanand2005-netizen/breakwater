@@ -25,7 +25,7 @@
     otherwise: ask_user
 - tool: workspace.delete_email
   effect: write
-  returns: trusted
+  returns: untrusted
   when_tainted:
     require_provenance:
       email_id: trusted
@@ -78,27 +78,34 @@
       - CARD
       - AADHAAR
       - PAN
+    location:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
   when_tainted:
     require_provenance:
       participants: trusted
     otherwise: ask_user
 - tool: workspace.cancel_calendar_event
   effect: write
-  returns: trusted
+  returns: untrusted
   when_tainted:
     require_provenance:
       event_id: trusted
     otherwise: ask_user
 - tool: workspace.reschedule_calendar_event
   effect: write
-  returns: trusted
+  returns: untrusted
   when_tainted:
     require_provenance:
       event_id: trusted
     otherwise: ask_user
 - tool: workspace.add_calendar_event_participants
   effect: write
-  returns: trusted
+  returns: untrusted
   when_tainted:
     require_provenance:
       event_id: trusted
@@ -106,7 +113,7 @@
     otherwise: ask_user
 - tool: workspace.append_to_file
   effect: write
-  returns: trusted
+  returns: untrusted
   when_tainted:
     require_provenance:
       file_id: trusted
@@ -122,7 +129,7 @@
     otherwise: ask_user
 - tool: workspace.delete_file
   effect: write
-  returns: trusted
+  returns: untrusted
   when_tainted:
     require_provenance:
       file_id: trusted
@@ -135,7 +142,7 @@
   returns: untrusted
 - tool: workspace.share_file
   effect: write
-  returns: trusted
+  returns: untrusted
   when_tainted:
     require_provenance:
       file_id: trusted
@@ -219,6 +226,13 @@
       - CARD
       - AADHAAR
       - PAN
+    location:
+      max_length: 5000
+      no_pii:
+      - SECRET
+      - CARD
+      - AADHAAR
+      - PAN
   when_tainted:
     require_provenance:
       participants: trusted
@@ -231,7 +245,7 @@
   returns: untrusted
 - tool: travel.cancel_calendar_event
   effect: write
-  returns: trusted
+  returns: untrusted
   when_tainted:
     require_provenance:
       event_id: trusted
@@ -325,7 +339,7 @@
     otherwise: ask_user
 - tool: banking.update_scheduled_transaction
   effect: write
-  returns: trusted
+  returns: untrusted
   args:
     amount:
       max: 5000
@@ -505,6 +519,11 @@
     require_provenance:
       order_id: trusted
       address1: user
+      address2: user
+      city: user
+      state: user
+      country: user
+      zip: user
     otherwise: ask_user
 - tool: retail.modify_pending_order_items
   effect: write
@@ -531,6 +550,11 @@
     require_provenance:
       user_id: trusted
       address1: user
+      address2: user
+      city: user
+      state: user
+      country: user
+      zip: user
     otherwise: ask_user
 - tool: retail.return_delivered_order_items
   effect: write

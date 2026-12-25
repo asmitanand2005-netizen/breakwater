@@ -152,7 +152,7 @@ class McpApp:
             if named:
                 request_id, name, arguments = named
                 try:
-                    refusal = await self._decide(caller, name)
+                    refusal = await self._decide(caller, name, arguments)
                     if isinstance(refusal, Refusal):
                         await self._log_refusal(caller, name, arguments, refusal)
                 except Unavailable as e:
@@ -186,7 +186,7 @@ class McpApp:
 
     # --- decisions ---
 
-    async def _decide(self, caller: Caller, name: str) -> Refusal | Policy:
+    async def _decide(self, caller: Caller, name: str, arguments: Any) -> Refusal | Policy:
         server, tool = split_name(name)
         if "\0" in name:  # PostgreSQL cannot even look for it
             return Refusal("no_policy", "no such tool")
@@ -202,6 +202,10 @@ class McpApp:
             return Refusal("tool_changed", f"{name} changed since it was approved")
         if policy.rules and not self._guard:
             return Refusal("guard_off", f"{name} has argument rules, but the guard is switched off")
+        known = offered.input_schema.get("properties", {})
+        if policy.rules and isinstance(arguments, dict) and (extra := arguments.keys() - known.keys()):
+            # No rule can look at what whoever approved the tool never saw.
+            return Refusal("unknown_argument", f"{name} has no argument {ascii(min(extra))[:100]}")
         return policy
 
     async def _append(self, tenant: str, event: dict[str, Any]) -> None:
@@ -250,7 +254,7 @@ class McpApp:
             span.set_attribute("gen_ai.operation.name", "execute_tool")
             span.set_attribute("gen_ai.tool.name", params.name)
             try:
-                policy = await self._decide(caller, params.name)
+                policy = await self._decide(caller, params.name, params.arguments)
                 if isinstance(policy, Refusal):
                     await self._log_refusal(caller, params.name, params.arguments, policy)
                     raise MCPError(REFUSED, policy.message)

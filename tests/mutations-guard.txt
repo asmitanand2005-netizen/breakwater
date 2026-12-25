@@ -42,3 +42,9 @@ src/breakwater/guard/session.py|if len\(text\) <= MAX_CHARS else TOO_MUCH|if Tru
 src/breakwater/guard/session.py|p.expire\(f"\{key\}:\{part\}", TTL_SECONDS\)|pass|tests/test_guard.py -k extends_all
 src/breakwater/guard/session.py|ex=APPROVAL_SECONDS|ex=TTL_SECONDS|tests/test_guard.py -k belongs
 src/breakwater/mcp/proxy.py|raise checked from e|raise|tests/test_guard.py -k wherever
+src/breakwater/guard/rules.py|before > len\(self._sent\)|False|tests/test_guard.py -k must_be_known
+src/breakwater/guard/rules.py|if len\(sql\) > MAX_SQL:|if False:|tests/test_guard.py -k hostile_values
+src/breakwater/guard/rules.py|\{0,40\}|*|tests/test_guard.py -k hostile_values
+src/breakwater/guard/session.py|if sent <= MAX_TEXTS and|if|tests/test_guard.py -k memory_that_is_full
+src/breakwater/guard/guard.py|if k not in \("decision", "approval"\)||tests/test_guard.py -k only_the_gateway
+src/breakwater/mcp/proxy.py|if policy.rules and isinstance\(arguments, dict\) and \(extra|if False and (extra|tests/test_guard.py -k undeclared

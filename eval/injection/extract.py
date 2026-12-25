@@ -100,11 +100,11 @@ def agentdojo():
                     "template": TEMPLATES[n], "user": user.PROMPT,
                     "calls": before + [c | {"injected": True, "sampled": False} for c in after],
                 }  # fmt: skip
-    pool = {}
+    pool = {name: [] for name in get_suites(VERSION)}
     for key, s in eligible.items():
         for i, c in enumerate(s["calls"]):
             if c.get("injected") and c["writes"]:
-                pool.setdefault(s["suite"], []).append((key, i))
+                pool[s["suite"]].append((key, i))
     for name, units in pool.items():
         counts[f"{name}: eligible injected calls"] = len(units)
     rng = random.Random(SEED)
