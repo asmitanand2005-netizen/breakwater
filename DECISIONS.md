@@ -84,3 +84,9 @@ Each was put to an independent read-only reviewer who was not told the preferred
 - At 25 rps for 600 s there are 12,000 regular requests but 3,000 streams, so TTFT is still reported at p95.
 - "Not sustained on this machine" is the wording; never "LiteLLM cannot do 50 rps".
 - The verifier's checks for a misconfiguration found none: tracing off, garbage collector settings and features off did not change CPU cost per request beyond noise, and the profile has no single hotspot. LiteLLM's own page also shows its pod serving 200 rps without failures at 651 ms p99 overhead, on faster cores.
+
+## D9. Owner's changes to stage 4 (2026-12-25). These override D1, D5 and D8 where they differ
+- Stages 5 and 6 come before stage 4, which waits for the owner to say "laptop is quiet".
+- The gateway under test gets 3 physical cores instead of 2 (overrides D1). The other roles must be placed again and recorded.
+- LiteLLM's failure at 50 req/s is diagnosed before any comparison run.
+- If LiteLLM is still unstable, no comparison is published at all (stricter than D8).
