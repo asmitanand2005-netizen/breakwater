@@ -285,7 +285,7 @@ class McpApp:
 
 
 def _loggable(arguments: Any) -> Any:
-    """Redacted, and only a fingerprint of very long ones: they would fill the disk and take long to redact."""
+    """Redacted, and only a fingerprint of very long ones, which would fill the disk."""
     text = canonical_json({"": arguments})
     if len(text) <= MAX_LOGGED:
         return Redactor().value(arguments)
@@ -304,12 +304,12 @@ def _depth(value: Any) -> int:
 
 
 def _called_tool(body: bytes) -> tuple[Any, str, Any] | None:
-    """Also refuses what this module and the SDK could read differently, or not log: NaN, 1e999, deep nesting."""
+    """Also refuses what the SDK could read differently, or the log not hold: NaN, 1e999, deep nesting."""
     try:
         message = msgspec.json.decode(body)
         if _depth(message) > MAX_DEPTH:
             raise RecursionError
-        canonical_json({"": message})
+        canonical_json({"": message}).encode()
         if message["method"] == "tools/call" and isinstance(message["params"]["name"], str):
             return message.get("id"), message["params"]["name"], message["params"].get("arguments")
     except RecursionError as e:

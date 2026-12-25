@@ -49,5 +49,5 @@ def test_placeholders_are_stable_and_nested_values_are_covered():
 
 def test_long_input_is_quick():
     """No pattern may backtrack its way into a stall."""
-    for piece in ("a", "1 ", "a.", "@", "+1 ", "-----BEGIN ", "eyJ", "1-"):
+    for piece in ("a", "1 ", "a.", "@", "+1 ", "-----BEGIN ", "eyJ", "-eyJ", "1-"):
         redact(piece * 50_000)

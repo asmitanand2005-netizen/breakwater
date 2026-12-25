@@ -99,6 +99,13 @@ async def git(clone: Path, *args: str) -> str:
     return out.decode()
 
 
+async def _commit_and_push(clone: Path, message: str) -> None:
+    await git(clone, "add", FILE)
+    if (await git(clone, "status", "--porcelain", "--untracked-files=no")).strip():
+        await git(clone, "commit", "--quiet", "-m", message)
+    await git(clone, "push", "--quiet", "origin", "HEAD")
+
+
 async def publish(pool: asyncpg.Pool, key: Ed25519PrivateKey, clone: str | Path) -> list[Anchor]:
     """Sign every chain that moved since its last anchor, commit, push, record it. Returns the new ones.
 
@@ -108,6 +115,8 @@ async def publish(pool: asyncpg.Pool, key: Ed25519PrivateKey, clone: str | Path)
     clone = Path(clone)
     if (await git(clone, "ls-remote", "origin")).strip():  # nothing to pull before the first anchor
         await git(clone, "pull", "--ff-only", "--quiet")
+    if (clone / FILE).exists():  # first finish what an earlier, interrupted round left behind
+        await _commit_and_push(clone, "Anchors from an interrupted round")
     last: dict[str, Anchor] = {}
     for old in read_anchors(clone):
         if old.check(key.public_key()) and (
@@ -126,14 +135,12 @@ async def publish(pool: asyncpg.Pool, key: Ed25519PrivateKey, clone: str | Path)
         return []
     with (clone / FILE).open("a") as f:
         f.writelines(canonical_json(vars(a)) + "\n" for a in anchors)
-    await git(clone, "add", FILE)
-    await git(clone, "commit", "--quiet", "-m", f"Anchor {len(anchors)} chain(s)")
-    await git(clone, "push", "--quiet", "origin", "HEAD")
+    await _commit_and_push(clone, f"Anchor {len(anchors)} chain(s)")
     commit = (await git(clone, "rev-parse", "HEAD")).strip()
     where = (await git(clone, "remote", "get-url", "origin")).strip()
     await pool.executemany(
         "INSERT INTO audit_anchor (chain_id, sequence, head_hash, signature, published_at)"
-        " VALUES ($1, $2, $3, $4, $5)",
+        " VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",  # only for convenience, see above
         [(a.chain, a.sequence, bytes.fromhex(a.head), a.signature, f"{where}@{commit}") for a in anchors],
     )
     return anchors

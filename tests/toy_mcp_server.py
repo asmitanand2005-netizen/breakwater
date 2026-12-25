@@ -26,6 +26,7 @@ async def list_tools(ctx, params):
         tools=[tool("add", text, a=n, b=n), tool("slow", "Waits.", s=n), tool("crash", "Dies."),
                tool("hog", "Eats memory."), tool("whoami", "Shows the headers it got."),
                tool("fail", "Reports an error.")],
+        next_cursor="more" if (state / "endless").exists() else None,
         ttl_ms=int((state / "ttl").read_text()) if (state / "ttl").exists() else 0,
         cache_scope="public" if (state / "public").exists() else "private",
     )  # fmt: skip

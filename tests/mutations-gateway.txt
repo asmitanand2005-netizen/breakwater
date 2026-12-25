@@ -34,7 +34,7 @@ src/breakwater/core/pipeline.py|\(broken if e.kind is Kind.FATAL else tried\)|tr
 src/breakwater/app.py|stop\(grace=30\)|stop(grace=0)|tests/test_pressure.py -k grpc_calls
 src/breakwater/core/pipeline.py|if last and not moved and|if last and|tests/test_pressure.py -k burst
 src/breakwater/core/pipeline.py|if d.health.avoid_until > now or |if |tests/test_pressure.py -k rate_limited
-src/breakwater/core/pipeline.py|if e.slow_answer:|if False:|tests/test_pressure.py -k long_answers
+src/breakwater/core/pipeline.py|if e.only_this_tenant:|if False:|tests/test_pressure.py -k long_answers
 src/breakwater/providers/base.py|asyncio.timeout_at\(until\)|asyncio.timeout(self._first_byte + self._idle)|tests/test_pressure.py -k real_event
 src/breakwater/telemetry/usage.py|REFUSED = \(|REFUSED = (asyncpg.PostgresError, |tests/test_pressure.py -k read_only
 src/breakwater/core/pipeline.py|if self._open.get\(call.tenant, 0\) >= self._limit:|if False:|tests/test_pressure.py -k hold

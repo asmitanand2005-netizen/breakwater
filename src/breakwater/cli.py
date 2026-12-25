@@ -67,7 +67,7 @@ async def mcp_command(cfg: Config, dsn: str, a: argparse.Namespace) -> None:
     if a.mcp == "tools":
         for name, tool in sorted(tools.items()):
             print(
-                f"{public_name(a.server, name)}  --  to approve exactly this: {name}@{tool_hash(tool).hex()[:16]}"
+                f"{public_name(a.server, name)}  --  to approve it as shown: {name}@{tool_hash(tool).hex()[:16]}"
             )
             print(tool.model_dump_json(by_alias=True, exclude_none=True, exclude={"name"}, indent=2))
         return
@@ -118,9 +118,8 @@ async def audit_command(dsn: str, a: argparse.Namespace) -> int:
         if r.problem:
             print(f"    first broken row {r.first_bad}: {r.problem}")
         if r.waiting_minutes > 10:
-            print(
-                f"    WARNING: row {r.anchored + 1} has waited {r.waiting_minutes:.0f} minutes for a published head"
-            )
+            waited = f"{r.waiting_minutes:.0f} minutes"
+            print(f"    WARNING: row {r.anchored + 1} has waited {waited} for a published head")
         for call_id in r.open_intents:
             print(f"    call {call_id} has no result: its outcome is unknown")
     return 0 if all(r.ok for r in reports) else 1
