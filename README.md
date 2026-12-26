@@ -56,6 +56,7 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
 - That holds under steady load. In a sudden burst many requests reach the failing provider before its breaker can
   open, and the retry limit then refuses to double the load. Measured with one of two providers answering 500 after
   200 ms and 4 workers: 99.2% success at 200 requests a second, 98.5% at 400, and 25% for 400 requests at the same instant.
+  (Reviewers measured this with their own scripts; no command in this repository repeats it yet.)
   Failures that take longer to arrive cost more: with 500s after 5 s at 50 requests a second, 87% succeeded over 30 s.
 - A provider that hangs costs each streaming caller up to `first_byte_timeout` (30 s by default), counted from the request
   to the first real event. Without streaming nothing arrives before the whole answer, so the limit there is `answer_timeout`

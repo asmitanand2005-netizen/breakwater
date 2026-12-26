@@ -7,9 +7,9 @@ been run:** the owner starts it. The agent circuit breaker, Berth and Ferro were
 
 | Stage | What was shown | Evidence |
 | --- | --- | --- |
-| 1 Harness | The load generator, mock provider and CPU pinning work, and every run saves its raw data | [checks](docs/verification/stage1-checks.txt), [live run](docs/verification/stage1-harness-live.txt) |
+| 1 Harness | The load generator, mock provider and CPU pinning work, and every run saves its quantiles and counts | [checks](docs/verification/stage1-checks.txt), [live run](docs/verification/stage1-harness-live.txt) |
 | 2 LiteLLM | LiteLLM did **not** sustain 50 requests/s on this laptop: 3 of 5 repeats were valid. The cause is unknown (DECISIONS.md D5) | [baseline](docs/verification/stage2-baseline.txt) |
-| 3 Gateway | REST and gRPC over one core, 3 provider adapters, failover, tracing. With one of two providers answering only 500: 99.2% success at 200 requests/s | [checks](docs/verification/stage3-checks.txt), [quickstart](docs/verification/stage3-quickstart.txt), [mutations](docs/verification/stage3-mutations.txt) |
+| 3 Gateway | REST and gRPC over one core, 3 provider adapters, failover, tracing. | [checks](docs/verification/stage3-checks.txt), [quickstart](docs/verification/stage3-quickstart.txt), [mutations](docs/verification/stage3-mutations.txt) |
 | 5 MCP | Five third-party servers behind OAuth scopes; leased limits within the promised bound; a changed audit row is named, a rebuilt chain is caught by the published head | [end to end](docs/verification/stage5-e2e.txt), [limits](docs/verification/stage5-limits.txt), [mutations](docs/verification/stage5-mutations.txt) |
 | 6 Injection | 378 of 400 held-out injected calls stopped (94.5%), 46 of 889 legitimate calls stopped (5.2%) | [report](docs/verification/stage6-injection.txt), [log](eval/injection/HELDOUT_LOG.md), [mutations](docs/verification/stage6-mutations.txt) |
 
@@ -35,6 +35,8 @@ Never quote 94.5% and 5.2% without these three facts:
 - Groq, OpenRouter and Gemini with real keys: only their documented formats and the mock.
 - Any comparison with LiteLLM, and Breakwater's own overhead.
 - Publishing the audit head to a real remote repository.
+- Failover under load, by a command in this repository. The README's success rates (99.2% at 200 requests/s, 25% in a burst of 400) were
+  measured by reviewers with scripts of their own that were not kept. Do not put them on a résumé before a script here repeats them.
 - The CI file: it has never run on GitHub.
 - The guard with a real model. The evaluation replays what an obedient model would do.
 - More than one machine. All replicas ran on one laptop.
@@ -45,7 +47,8 @@ All are in [DECISIONS.md](DECISIONS.md) with their alternatives.
 
 - **D5, D8, D9:** a rate LiteLLM does not sustain is published as such, never rerun until it passes.
 - **README, "What happens when a provider fails":** no retry after the first chunk. The client gets an error, not a second model's half sentence.
-- **D10, D13:** when it is unclear whose fault a failure is, only that tenant's routing changes.
+- **D10, D13:** when it is unclear whose fault a failure is, only that tenant's routing changes at first. 403s and answer
+  timeouts count against the provider for everybody once three tenants met them with no success in between.
 - **D11:** the check inside the tool handler protects; the earlier look at the body only picks the 403.
 - **D12, D14:** arguments are redacted before they are logged, and the publisher trusts signed lines in Git, not the database.
 - **D16:** whether a value is the user's is decided by text. Trust needs an exact match, doubt only a rough one.
@@ -71,11 +74,16 @@ Merged into `main` before the review rules in `CLAUDE.md` existed (2026-12-25):
   `bench/run.py`, and the wording of D6 to D9 in `DECISIONS.md`. A reviewer chose between the options in D6 to D8,
   but nobody else has checked the code that implements them.
 
-@@LATE@@
+Later:
+
+- **Stage 5:** decisions D11 and D12 were not put to a reviewer before they were built. Reviewers have seen the code since.
+- **Stage 6:** three small changes went in after the review that said "ready to freeze": `0,500` no longer counts as 500, a count of
+  distinct eligible calls, and README text. They have tests, and the final reviewer had them in the diff and reproduced all results with
+  them, but nobody attacked them in particular.
 All reviewers were separate Claude agents with a fresh context, not people.
 
-**Correction:** until 2026-12-26 `scripts/mutate.sh` also counted a test that could not start as "caught". When stages 3 and 5 were merged, four lines
-of their mutation lists had therefore proved nothing. The script was repaired, the weak tests strengthened, and the files linked above are
+**Correction:** until 2026-12-26 `scripts/mutate.sh` also counted a test that could not start as "caught". The results merged with stages 3 and 5 contain
+two such lines ("no tests ran"), which proved nothing. The script was repaired, the weak tests strengthened, and the files linked above are
 from the repaired script.
 
 ## By hand
