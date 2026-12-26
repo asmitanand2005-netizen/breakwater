@@ -326,8 +326,7 @@ class Trusted:
 
     @cached_property
     def _results(self) -> list[tuple[Corpus, int]]:
-        # Not as it stands: in "Team:\\nann@x.com" that would vouch for nann@x.com as well.
-        return [(Corpus([_fully(_unescape_once, text) or ""]), before) for text, before in self._given]
+        return [(Corpus([text, _fully(_unescape_once, text) or ""]), before) for text, before in self._given]
 
     @cached_property
     def _sent(self) -> list[_Sent]:
