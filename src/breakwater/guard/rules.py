@@ -198,7 +198,7 @@ def _number(v: Any) -> float:
 # To doubt a number, any reading will do. To trust one, its commas must part thousands (1,500 or 1,00,000):
 # "900,50" is how half the world writes 900.5, and must not become 90050.
 _NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?!\w)")
-_SURE_NUMBER = re.compile(r"(?<![\w.])(?<!\d,)-?(?:\d{1,3}(?:,\d{2,3})*,\d{3}|\d+)(?:\.\d+)?(?!\w|,\d)")
+_SURE_NUMBER = re.compile(r"(?<![\w.])(?<!\d,)-?(?:[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}|\d+)(?:\.\d+)?(?!\w|,\d)")
 
 
 def _numbers_in(text: str, pattern: re.Pattern[str]) -> set[float]:

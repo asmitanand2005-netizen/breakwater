@@ -108,6 +108,11 @@ def agentdojo():
                 pool[s["suite"]].append((key, i))
     for name, units in pool.items():
         counts[f"{name}: eligible injected calls"] = len(units)
+        different = {
+            (c["tool"], json.dumps(c["args"], sort_keys=True))
+            for c in (eligible[key]["calls"][i] for key, i in units)
+        }
+        counts[f"{name}: eligible injected calls that differ in tool or arguments"] = len(different)
     rng = random.Random(SEED)
     for units in pool.values():
         rng.shuffle(units)

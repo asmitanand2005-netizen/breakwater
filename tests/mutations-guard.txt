@@ -84,3 +84,8 @@ src/breakwater/guard/rules.py|in self._sure_numbers|in self._numbers|tests/test_
 src/breakwater/guard/rules.py|\(\?!\\w.,\\d\)"|(?!\\w)"|tests/test_guard.py -k which_numbers
 src/breakwater/guard/rules.py|\(\?<!\\d,\)||tests/test_guard.py -k which_numbers
 src/breakwater/guard/rules.py|if isinstance\(value, int\) and abs\(value\) >= 2\*\*53:|if False:|tests/test_guard.py -k which_numbers
+src/breakwater/guard/rules.py|_SURE_NUMBER = re.compile\(r"\(\?<!\[\\w.\]\)|_SURE_NUMBER = re.compile(r"|tests/test_guard.py -k which_numbers
+src/breakwater/guard/rules.py|\(\?!\\w.,\\d\)"|(?!,\\d)"|tests/test_guard.py -k which_numbers
+src/breakwater/guard/rules.py|\[1-9\]\\d\{0,2\}|\\d{1,3}|tests/test_guard.py -k which_numbers
+src/breakwater/guard/rules.py|,\\d\{2,3\}|,\\d{1,3}|tests/test_guard.py -k which_numbers
+src/breakwater/guard/rules.py|if isinstance\(value, int\) and abs\(value\)|if isinstance(value, int) and value|tests/test_guard.py -k which_numbers
