@@ -170,7 +170,11 @@ What it does not do:
   characters under `no_pii`.
 - It reads trusted results as they stand and also with escapes undone, as in JSON. So a plain `CORP\tom` vouches for `om`, too.
   If the model sent something escaped more than five times over, nothing is trusted after it.
+- It asks when the user writes a value differently from the model: `500EUR`, `2.5k`, or an IBAN with spaces.
 - A user message over 50,000 characters does not count.
+- A folder or the start of a web address counts as named if a longer one was: `/srv/a` in `/srv/a/b.txt`.
+- Spellings it does not know when they come back include quoted-printable (`eve=40evil.org`) and amounts joined to a
+  currency (`900EUR`).
 - A result over 1,000,000 characters or with more than 5,000 values to redact is withheld. The tool has run by then.
 - Redis holds the sessions. It must not evict keys (`maxmemory-policy noeviction`): a lost taint is a clean session.
 - It does not judge what a text says. A mail to a permitted recipient may still hold false or private things.

@@ -8,6 +8,8 @@ run() {
   mkdir "$d/.tools"; ln -s "$(readlink -f .tools)/detector" "$d/.tools/detector"
   IFS='|' read -r file pattern repl tests <<<"$2"
   local args; eval "args=($tests)"  # they may hold quotes, and come from our own lists
+  # Four runs at a time are slow: only a mutation that names a timing test is judged by it.
+  [[ $tests == *" -k "* ]] || args+=(-m "not timing")
   python3 - "$d/$file" "$pattern" "$repl" <<'P' || { echo "NO MATCH  $2"; return; }
 import re, sys
 s = open(sys.argv[1]).read(); n, k = re.subn(sys.argv[2], sys.argv[3], s, count=1)

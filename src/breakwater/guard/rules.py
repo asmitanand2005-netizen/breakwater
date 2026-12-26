@@ -239,9 +239,10 @@ def _fully(once: Callable[[str], str], text: str) -> str | None:
 
 def _whole(text: str) -> str:
     """The neighbours may not extend it: "ann@x.com" is not in "joann@x.com" nor in "ann@x.com.evil.org".
-    A full stop or an apostrophe only counts as a neighbour when more text follows it directly."""
+    A full stop or an apostrophe only counts as a neighbour when more text follows it directly, and the "'s"
+    of "Ann's" does not."""
     t = re.escape(text)  # comes first, since a search for plain text is many times faster
-    return rf"{t}(?![\w@+\\-])(?!['’.]\w)(?<![\w@+\\-]{t})(?<!\w['’.]{t})"
+    return rf"{t}(?![\w@+\\-])(?!\.\w|['’](?!s\b)\w)(?<![\w+\\-]{t})(?<!\w@{t})(?<!\w['’.]{t})"
 
 
 def _splits(text: str, start: int, end: int) -> bool:
@@ -256,10 +257,16 @@ def _squeezed(text: str) -> str:
 
 
 @lru_cache(MAX_VALUES)  # the same value is looked for in every text of a session
-def _wanted(value: str) -> tuple[str, re.Pattern[str] | None]:
-    """Its squeezed form, and what to look for. None: nothing can be found."""
-    plain = _plain(value).rstrip("/") if len(value) <= MAX_VALUE else ""
-    return _squeezed(value), re.compile(_whole(plain)) if plain else None
+def _wanted(value: str) -> tuple[re.Pattern[str] | None, re.Pattern[str] | None, str]:
+    """What proves an origin, what makes an echo likely, and the value with nothing but letters and digits.
+    Trust needs the value as it is. Doubt needs only its core between any signs: "@eve", "eve's", "x\\eve"."""
+    plain = _plain(value).rstrip("/")
+    core = re.escape(re.sub(r"^[\W_]+|[\W_]+$", "", plain))
+    return (
+        re.compile(_whole(plain)) if plain else None,
+        re.compile(rf"{core}(?![^\W_])(?<![^\W_]{core})") if core else None,
+        _squeezed(value),
+    )
 
 
 class Corpus:
@@ -285,17 +292,19 @@ class Corpus:
             return False
         if isinstance(value, int | float):
             return _number(value) in self._numbers
-        _, pattern = _wanted(value)
+        if len(value) > MAX_VALUE:  # before anything is kept of it
+            return False
+        pattern, _, _ = _wanted(value)
         found = pattern.finditer(self._text) if pattern else ()
         return any(not _splits(self._text, m.start(), m.end()) for m in found)
 
     def hints_at(self, value: Any) -> bool:
-        """Like contains, but also if it is written differently: 900 and "900.00", "a b.c" and "ab.c"."""
-        short, _ = _wanted(str(value))
+        """Whether something like it stands there: "eve's" for eve, "900.00" for 900, "a b.c" for ab.c."""
+        _, core, squeezed = _wanted(str(value))
         return (
-            self.contains(value)
-            or _number(value) in self._numbers
-            or (len(short) >= 6 and short in self._all_squeezed)
+            _number(value) in self._numbers
+            or (core is not None and core.search(self._text) is not None)
+            or (len(squeezed) >= 6 and squeezed in self._all_squeezed)
         )
 
 

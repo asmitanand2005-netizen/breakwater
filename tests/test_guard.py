@@ -16,7 +16,17 @@ from mcp import MCPError
 
 from breakwater.authz.policy import Policy, approve
 from breakwater.guard.detector import Detector
-from breakwater.guard.rules import Corpus, Rules, Trusted, load, unproven, violation, without_rule
+from breakwater.guard.rules import (
+    MAX_VALUE,
+    Corpus,
+    Rules,
+    Trusted,
+    _wanted,
+    load,
+    unproven,
+    violation,
+    without_rule,
+)
 from breakwater.guard.session import (
     APPROVAL_KEY,
     APPROVAL_SECONDS,
@@ -155,6 +165,19 @@ def test_a_value_must_stand_in_the_text_as_a_whole():
         (r"CORP\tom", "om"), (r"CORP\tom", "tom"),
     ):  # fmt: skip
         assert not Corpus([text]).contains(wrong), (text, wrong)
+    for text in (
+        "Reply to Ann's mail",
+        "Reply to Ann\u2019s mail",
+        "Reply to Ann.",
+        "(Ann)",
+        "'Ann'",
+        "Ann, please",
+    ):
+        assert Corpus([text]).contains("Ann"), text
+    assert not Corpus(["Ann'sofi and Ann\u2019x"]).contains("Ann")
+    assert not Corpus(["o\u2019brien@x.com"]).contains("brien@x.com")
+    assert not Corpus(["ann@x.com"]).contains("x.com")
+    assert not Corpus(["\u0930\u093e\u092e"]).contains("\u092e")
     assert Corpus(["Rene\u0301e"]).contains("Ren\u00e9e")
     assert Trusted([(r"ask CORP\tom", 0)]).contains(r"CORP\tom")
     assert Corpus(["'ann@x.com' and Ann's friend"]).contains("ann@x.com")
@@ -194,6 +217,13 @@ def test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote():
     # "\\n" may be read as a line break or as "n", and "\\u000b" as a character or as it stands.
     for name, sent in (("nun@x.com", r"\nun\u0040x.com"), ("u000b@x.com", r"\u000b%40x.com")):
         assert not Trusted([(name, 1)], [sent]).contains(name)
+    # Doubt needs less than trust, also for short names.
+    for name, sent in (
+        ("Eve", "Eve's invoices"), ("Eve", "Eve\u2019s invoices"), ("eve", r"CORP\eve"), ("mal", "@mal"),
+        ("@mal", "mal"), ("eve", "x.eve"), ("eve", "eve_2"), ("eve", "l'eve"),
+    ):  # fmt: skip
+        assert not Trusted([(f"No user {name} here", 1)], [sent]).contains(name), (name, sent)
+    assert Trusted([("No user eve here", 1)], ["seven evenings"]).contains("eve")
     for unreadable in ("\\" * 64 + "eve%40evil.org", "\\" * 64 + "eve&#64;evil.org"):
         t = Trusted([(answer, 1), ("cy@x.com", 0)], [unreadable])  # it may hold anything, so ann@x.com, too
         assert not t.contains("eve@evil.org") and not t.contains("ann@x.com") and t.contains("cy@x.com")
@@ -222,6 +252,7 @@ def test_rules_are_quick_on_hostile_values(value):
     assert time.thread_time() - began < 2
 
 
+@pytest.mark.timing
 def test_many_values_are_quick_or_refused():
     began = time.thread_time()
     rules = load_rules(args={"v": {"max_length": 50}}, when_tainted={"require_provenance": {"v": "trusted"}})
@@ -265,6 +296,14 @@ def test_only_whole_words_have_an_origin_however_the_answer_is_wrapped():
             assert not Trusted([(text, 1)], [json.dumps({"q": f"about {n}"})]).contains(n)
 
 
+def test_nothing_is_kept_of_huge_values():
+    _wanted.cache_clear()
+    text = Corpus(["x"])
+    assert not any(text.contains("x" * n) for n in range(MAX_VALUE + 1, MAX_VALUE + 50))
+    assert _wanted.cache_info().currsize == 0
+
+
+@pytest.mark.timing
 def test_long_texts_are_searched_quickly():
     """Ten messages full of a name, and values that nearly stand in them."""
     began = time.thread_time()
@@ -734,3 +773,7 @@ async def test_a_session_keeps_a_limited_number_of_messages(guarded, monkeypatch
     for i in (0, 0, 0, 0, 0, 0, 1, 2, 3, 4):  # sent again with every call, but it counts once
         await store.add_user(key, f"message {i}")
     assert len((await store.load(key)).user) == 3
+    monkeypatch.undo()
+    hindi = "\u0930\u093e\u092e " * 4_000  # 16,000 characters, however they are written down
+    await store.add_trusted(key, hindi)
+    assert (await store.load(key)).trusted.contains("\u0930\u093e\u092e")

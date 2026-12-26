@@ -21,7 +21,7 @@ src/breakwater/guard/rules.py|<= _SQL_BEFORE_BRACKET|is not None|tests/test_guar
 src/breakwater/guard/rules.py|and not _SQL_WRITES.search\(body\)||tests/test_guard.py
 src/breakwater/guard/rules.py|, forbid_unknown_fields=True||tests/test_guard.py -k strict
 src/breakwater/guard/rules.py|return "no provenance rule for this tool"|return None|tests/test_guard.py -k web_taints
-src/breakwater/guard/rules.py|\(\?!\['’.\]\\w\)||tests/test_guard.py
+src/breakwater/guard/rules.py|\(\?!\\.\\w.\['’\]\(\?!s\\b\)\\w\)||tests/test_guard.py
 src/breakwater/mcp/proxy.py|if policy.rules and not self._guard:|if False:|tests/test_guard.py
 src/breakwater/mcp/proxy.py|raise Withheld from e|return result|tests/test_guard.py -k withholds
 src/breakwater/mcp/proxy.py|, RedisError\) as e|) as e|tests/test_guard.py -k no_memory
@@ -35,8 +35,8 @@ src/breakwater/guard/guard.py|"tool": tool, "args"|"args"|tests/test_guard.py -k
 src/breakwater/guard/guard.py|or rules.when_tainted.otherwise == "ask_user":|or True:|tests/test_guard.py -k deny_leaves
 src/breakwater/guard/rules.py|for x in \(k, \*leaves\(v\)\)|for x in leaves(v)|tests/test_guard.py -k "argument_rules or provenance"
 src/breakwater/guard/rules.py|in self._sent\[:before\]|in self._sent|tests/test_guard.py -k vouch
-src/breakwater/guard/rules.py|or _number\(value\) in self._numbers||tests/test_guard.py -k vouch
-src/breakwater/guard/rules.py|or \(len\(short\) >= 6 and short in self._all_squeezed\)||tests/test_guard.py -k vouch
+src/breakwater/guard/rules.py|            _number\(value\) in self._numbers\n            or|           |tests/test_guard.py -k vouch
+src/breakwater/guard/rules.py|or \(len\(squeezed\) >= 6 and squeezed in self._all_squeezed\)||tests/test_guard.py -k vouch
 src/breakwater/guard/rules.py|unquote\(_unescape_once\(text, keep_letters\)\)|_unescape_once(text, keep_letters)|tests/test_guard.py -k vouch
 src/breakwater/guard/session.py|p.expire\(f"\{key\}:\{part\}", TTL_SECONDS\)|pass|tests/test_guard.py -k extends_all
 src/breakwater/guard/session.py|ex=APPROVAL_SECONDS|ex=TTL_SECONDS|tests/test_guard.py -k belongs
@@ -46,7 +46,7 @@ src/breakwater/guard/guard.py|if k not in \("decision", "approval"\)||tests/test
 src/breakwater/mcp/proxy.py|if policy.rules and isinstance\(arguments, dict\) and \(extra|if False and (extra|tests/test_guard.py -k undeclared
 src/breakwater/guard/rules.py|r"\\b\(\\w\+\)|r"(\\w+)|tests/test_guard.py -k hostile_values
 src/breakwater/guard/rules.py|if len\(found\) <= MAX_VALUES else None||tests/test_guard.py -k many_values
-src/breakwater/guard/rules.py|if len\(value\) <= MAX_VALUE else ""||tests/test_guard.py -k many_values
+src/breakwater/guard/rules.py|if len\(value\) > MAX_VALUE:|if False:|tests/test_guard.py -k huge_values
 src/breakwater/guard/rules.py|len\(str\(v\)\) > MAX_SCANNED|False|tests/test_guard.py -k many_values
 src/breakwater/guard/rules.py|\(type\(v\), v\): v|v: v|tests/test_guard.py -k argument_rules
 src/breakwater/guard/rules.py|html.unescape\(unquote\(_unescape_once\(text, keep_letters\)\)\)|unquote(_unescape_once(text, keep_letters))|tests/test_guard.py -k vouch
@@ -67,7 +67,8 @@ src/breakwater/guard/session.py|or await self._redis.scard\(name\) >= MAX_TEXTS|
 src/breakwater/guard/rules.py|MAX_LAYERS = 6|MAX_LAYERS = 2|tests/test_guard.py -k however_the_answer
 src/breakwater/guard/rules.py|return self._unreadable or|return|tests/test_guard.py -k "vouch or however"
 src/breakwater/guard/rules.py|\(\?<!\\w\['’.\]\{t\}\)||tests/test_guard.py
-src/breakwater/guard/rules.py|\(\?<!\[\\w@\+\\\\-\]\{t\}\)||tests/test_guard.py
+src/breakwater/guard/rules.py|\(\?<!\\w@\{t\}\)||tests/test_guard.py -k "whole or origin"
+src/breakwater/guard/rules.py|\(\?<!\[\\w\+\\\\-\]\{t\}\)||tests/test_guard.py
 src/breakwater/cli.py|if stray := |if False and |tests/test_mcp.py -k looked_at
 src/breakwater/guard/rules.py|\(\?!\[\\w@\+\\\\-\]\)||tests/test_guard.py
 src/breakwater/guard/rules.py|unicodedata.normalize\("NFC", text\)|text|tests/test_guard.py
@@ -75,3 +76,7 @@ src/breakwater/guard/rules.py|if m\[5\].isalpha\(\)|if m[5] in "nrt"|tests/test_
 src/breakwater/guard/rules.py|any\(not _splits\(self._text, m.start\(\), m.end\(\)\) for m in found\)|any(True for m in found)|tests/test_guard.py -k whole
 src/breakwater/guard/rules.py|_fully\(decode, bare\),||tests/test_guard.py -k vouch
 src/breakwater/guard/rules.py|_fully\(partial\(_decode_once, keep_letters=True\), text\),||tests/test_guard.py -k vouch
+src/breakwater/guard/rules.py|\(\?!s\\b\)||tests/test_guard.py -k as_a_whole
+src/breakwater/guard/rules.py|or \(core is not None and core.search\(self._text\) is not None\)||tests/test_guard.py -k vouch
+src/breakwater/guard/rules.py|text\[max\(0, start - 1\) : start\] \+ ||tests/test_guard.py -k as_a_whole
+src/breakwater/guard/session.py|, ensure_ascii=False||tests/test_guard.py -k limited_number
