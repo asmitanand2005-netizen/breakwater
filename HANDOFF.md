@@ -35,8 +35,8 @@ Never quote 94.5% and 5.2% without these three facts:
 - Groq, OpenRouter and Gemini with real keys: only their documented formats and the mock.
 - Any comparison with LiteLLM, and Breakwater's own overhead.
 - Publishing the audit head to a real remote repository.
-- Failover under load, by a command in this repository. The README's success rates (99.2% at 200 requests/s, 25% in a burst of 400) were
-  measured by reviewers with scripts of their own that were not kept. Do not put them on a résumé before a script here repeats them.
+- Failover under load, by a command in this repository. The README's success rates (99.2% at 200 requests/s, 98.5% at 400, 25% in a burst of
+  400, 87% with slow failures) were measured with scripts that are not in the repository. Do not put them on a résumé before a script here repeats them.
 - The CI file: it has never run on GitHub.
 - The guard with a real model. The evaluation replays what an obedient model would do.
 - More than one machine. All replicas ran on one laptop.
@@ -80,9 +80,10 @@ Later:
 - **Stage 6:** three small changes went in after the review that said "ready to freeze": `0,500` no longer counts as 500, a count of
   distinct eligible calls, and README text. They have tests, and the final reviewer had them in the diff and reproduced all results with
   them, but nobody attacked them in particular.
+
 All reviewers were separate Claude agents with a fresh context, not people.
 
-**Correction:** until 2026-12-26 `scripts/mutate.sh` also counted a test that could not start as "caught". The results merged with stages 3 and 5 contain
+**Correction:** until late on 2026-12-25 `scripts/mutate.sh` also counted a test that could not start as "caught". The results merged with stages 3 and 5 contain
 two such lines ("no tests ran"), which proved nothing. The script was repaired, the weak tests strengthened, and the files linked above are
 from the repaired script.
 
