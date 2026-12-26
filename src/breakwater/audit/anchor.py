@@ -135,7 +135,14 @@ def _git(clone: str | Path, *args: str, stdin: str = "", index: str | None = Non
         out, err = p.communicate(stdin.encode(), timeout=GIT_SECONDS)
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGKILL)  # with the helpers that git started
-        p.communicate()
+        p.wait()
+        for pipe in (
+            p.stdin,
+            p.stdout,
+            p.stderr,
+        ):  # not read to the end: a helper that got away may hold them
+            if pipe:
+                pipe.close()
         raise ValueError(f"git {args[0]} in {clone} took over {GIT_SECONDS} s") from None
     if p.returncode:
         raise ValueError(f"git {args[0]} in {clone} failed: {err.decode(errors='replace').strip()}")

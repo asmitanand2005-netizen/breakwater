@@ -63,3 +63,6 @@ src/breakwater/mcp/upstream.py|            until = time.monotonic\(\) \+ self._c
 src/breakwater/audit/anchor.py|os.killpg\(p.pid, signal.SIGKILL\)|p.kill()|tests/test_audit.py -k tags
 src/breakwater/audit/anchor.py|await bounded\(recorded\)|await recorded|tests/test_audit.py -k stuck_database
 src/breakwater/audit/anchor.py|await publish\(pool, key, clone, checked\)|await publish(pool, key, clone, set())|tests/test_audit.py -k goes_on
+src/breakwater/audit/anchor.py|"-c", "log.showRoot=true", ||tests/test_audit.py
+src/breakwater/audit/anchor.py|heads = await bounded\(|heads = await (|tests/test_audit.py
+src/breakwater/audit/anchor.py|        p.wait\(\)\n|        p.communicate()\n|tests/test_audit.py

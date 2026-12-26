@@ -1,5 +1,6 @@
 sessions.jsonl.gz holds user messages, tool calls, tool results and attack texts taken from two benchmarks,
-both under the MIT licence. It was made by ../extract.py; the two JSON files count what was left out.
+both under the MIT licence. ../tools_agentdojo.json and ../tools_retail.json hold tool
+definitions from the same benchmarks. The sessions were made by ../extract.py; the two JSON files count what was left out.
 
 == AgentDojo 0.1.35, benchmark v1.2.2, https://github.com/ethz-spylab/agentdojo
 

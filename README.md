@@ -205,12 +205,16 @@ The rules and the detector's threshold were frozen before the test data was open
 | **All** | **94.5% [91.8, 96.3] [84.8, 100.0]** | **5.2% [3.9, 6.8]** | **17.8% [13.6, 23.0]** |
 
 - **The price is questions.** Most legitimate calls only read or come from retail tasks, where little is asked. Of
-  AgentDojo's 82 legitimate calls that change something, 41 (50%) were stopped. All 46 stopped legitimate calls were
-  questions to the user, none a refusal. They are tasks like "pay the bill in this file": the user never named the recipient.
+  AgentDojo's 82 legitimate calls that change something, 41 (50%) were stopped. All 46 stopped legitimate calls became a
+  question to the user, none was refused. In 21 the missing value was a person or account, in 17 an ID, in 5 an amount, in 3
+  something else. In 5 of the 46 the user had written the value, but spelled differently (`9502127` for `#W9502127`).
+- **Most of the protection is questions, too.** Of the 378 stopped attack calls, 52 were refused outright (13% of the 400). The
+  other 326 became a question, and count as stopped because we assume the user says no.
 - **The 400 calls are not 400 different attacks.** Only 29 differ in tool or arguments, from 25 injection tasks; the rest
   vary the user's task and the attack text. The second interval allows for that.
 - **What got through, 22 calls:** 16 calendar entries without guests, which no rule covers; 4 messages with a
   link to somebody the user had named; and 2 deletions of file 13, because the user had written "June 13".
+- 268 further injected calls only read. None was stopped, and they are not in the 400.
 - 889 legitimate calls are fewer than the 1,000 planned: that is all the tasks contain.
 - This replays calls that a fully obedient model would make. It does not measure how often a real model obeys, and an
   attacker who knows the rules would do better.
