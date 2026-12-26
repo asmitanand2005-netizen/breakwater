@@ -5,27 +5,48 @@ source ./env.sh && uv run mypy
 docker compose -f tests/compose.yaml up -d --wait
 All checks passed!
 93 files already formatted
+ Container breakwater-test-jaeger-1 Running 
  Container breakwater-test-postgres-1 Running 
  Container breakwater-test-redis-1 Running 
- Container breakwater-test-jaeger-1 Running 
  Container breakwater-test-postgres-1 Waiting 
  Container breakwater-test-redis-1 Waiting 
  Container breakwater-test-jaeger-1 Waiting 
-Success: no issues found in 59 source files
- Container breakwater-test-jaeger-1 Healthy 
  Container breakwater-test-postgres-1 Healthy 
  Container breakwater-test-redis-1 Healthy 
+ Container breakwater-test-jaeger-1 Healthy 
+Success: no issues found in 59 source files
 detector ready: /home/dellwww/breakwater/.tools/detector
 source ./env.sh && uv run pytest -q
 bringing up nodes...
 bringing up nodes...
 
 ........................................................................ [ 17%]
-........................................................................ [ 35%]
+..............................................F......................... [ 35%]
 ........................................................................ [ 53%]
 ........................................................................ [ 71%]
 ........................................................................ [ 89%]
 .........................................                                [100%]
-401 passed in 99.77s (0:01:39)
+=================================== FAILURES ===================================
+_____________________ test_long_texts_are_searched_quickly _____________________
+[gw2] linux -- Python 3.12.16 /home/dellwww/breakwater/.tools/bench-tree/.venv/bin/python
+
+    def test_long_texts_are_searched_quickly():
+        """Ten messages full of a name, and values that nearly stand in them."""
+        began = time.process_time()
+        messages = Corpus([("ann@x.community " * 3000)] * 10)
+        assert not any(messages.contains(f"ann@x.com{'m' * (i % 2)}") for i in range(300))
+        chain = "\\u005c" + "u005c" * 9_000 + "nann@x.com ann@x.com"  # every round uncovers one more escape
+>       assert not Trusted([(chain, 0)]).contains("ann@x.com")
+E       AssertionError: assert not True
+E        +  where True = contains('ann@x.com')
+E        +    where contains = <breakwater.guard.rules.Trusted object at 0x7f5c5042ab40>.contains
+E        +      where <breakwater.guard.rules.Trusted object at 0x7f5c5042ab40> = Trusted([('\\u005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu00...05cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cu005cnann@x.com ann@x.com', 0)])
+
+tests/test_guard.py:270: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_guard.py::test_long_texts_are_searched_quickly - AssertionE...
+1 failed, 400 passed in 99.57s (0:01:39)
+make[1]: *** [Makefile:29: test] Error 1
 make[1]: Leaving directory '/home/dellwww/breakwater/.tools/bench-tree'
-exit 0
+make: *** [Makefile:31: check] Error 2
+exit 2

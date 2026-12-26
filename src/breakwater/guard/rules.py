@@ -21,7 +21,7 @@ import posixpath
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Sequence
-from functools import cached_property, partial
+from functools import cached_property, lru_cache, partial
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import unquote
@@ -255,6 +255,13 @@ def _squeezed(text: str) -> str:
     return re.sub(r"[\W_]+", "", text.casefold())
 
 
+@lru_cache(MAX_VALUES)  # the same value is looked for in every text of a session
+def _wanted(value: str) -> tuple[str, re.Pattern[str] | None]:
+    """Its squeezed form, and what to look for. None: nothing can be found."""
+    plain = _plain(value).rstrip("/") if len(value) <= MAX_VALUE else ""
+    return _squeezed(value), re.compile(_whole(plain)) if plain else None
+
+
 class Corpus:
     """Text whose origin is known. A value came from it if it stands there as a whole word or phrase."""
 
@@ -278,17 +285,13 @@ class Corpus:
             return False
         if isinstance(value, int | float):
             return _number(value) in self._numbers
-        if len(value) > MAX_VALUE:
-            return False
-        wanted = _plain(value).rstrip("/")
-        if wanted == "":
-            return False
-        found = re.finditer(_whole(wanted), self._text)
+        _, pattern = _wanted(value)
+        found = pattern.finditer(self._text) if pattern else ()
         return any(not _splits(self._text, m.start(), m.end()) for m in found)
 
     def hints_at(self, value: Any) -> bool:
         """Like contains, but also if it is written differently: 900 and "900.00", "a b.c" and "ab.c"."""
-        short = _squeezed(str(value))
+        short, _ = _wanted(str(value))
         return (
             self.contains(value)
             or _number(value) in self._numbers

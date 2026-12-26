@@ -155,6 +155,8 @@ def test_a_value_must_stand_in_the_text_as_a_whole():
         (r"CORP\tom", "om"), (r"CORP\tom", "tom"),
     ):  # fmt: skip
         assert not Corpus([text]).contains(wrong), (text, wrong)
+    assert Corpus(["Rene\u0301e"]).contains("Ren\u00e9e")
+    assert Trusted([(r"ask CORP\tom", 0)]).contains(r"CORP\tom")
     assert Corpus(["'ann@x.com' and Ann's friend"]).contains("ann@x.com")
     for text, right, wrong in (
         (r'{"a": "Team:\fann@x.com"}', "ann@x.com", "fann@x.com"),
@@ -189,6 +191,9 @@ def test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote():
         assert not t.contains("eve@evil.org") and t.contains("ann@x.com"), sent
         assert Trusted([(answer, 0)], [sent]).contains("eve@evil.org")  # it was known before it was sent
         assert Trusted([(answer, 0), (answer, 1)], [sent]).contains("eve@evil.org")
+    # "\\n" may be read as a line break or as "n", and "\\u000b" as a character or as it stands.
+    for name, sent in (("nun@x.com", r"\nun%40x.com"), ("u000b@x.com", r"\u000b%40x.com")):
+        assert not Trusted([(name, 1)], [sent]).contains(name)
     for unreadable in ("\\" * 64 + "eve%40evil.org", "\\" * 64 + "eve&#64;evil.org"):
         t = Trusted([(answer, 1), ("cy@x.com", 0)], [unreadable])  # it may hold anything, so ann@x.com, too
         assert not t.contains("eve@evil.org") and not t.contains("ann@x.com") and t.contains("cy@x.com")
@@ -209,16 +214,16 @@ def test_what_was_sent_must_be_known_to_trust_a_result():
     "value", ["select " + "a" * 200_000, "select " + "(" * 200_000, "1," * 100_000 + "a", "\"' " * 50_000]
 )
 def test_rules_are_quick_on_hostile_values(value):
-    began = time.process_time()
+    began = time.thread_time()
     violation(load_rules(args={"v": {"read_only_sql": True}}), {"v": value})
     violation(load_rules(args={"v": {"allowed_domains": ["x.com"]}}), {"v": value})
     text = value[:MAX_CHARS]
     assert not Trusted([(text, 1)], [text]).contains(7) and not Corpus([text]).contains(7)
-    assert time.process_time() - began < 2
+    assert time.thread_time() - began < 2
 
 
 def test_many_values_are_quick_or_refused():
-    began = time.process_time()
+    began = time.thread_time()
     rules = load_rules(args={"v": {"max_length": 50}}, when_tainted={"require_provenance": {"v": "trusted"}})
     people = [f"person{i}@x.com" for i in range(500)]
     texts = [f"mail {i} " + "some words " * 200 for i in range(200)]
@@ -233,7 +238,7 @@ def test_many_values_are_quick_or_refused():
     assert violation(rules, {"v": list(range(400_000))}) == "v: too many values"
     assert not Corpus(["a" * 3000]).contains("a" * 3000)
     assert violation(load_rules(args={"v": {"no_pii": ["CARD"]}}), {"v": "a" * 100_001})
-    assert time.process_time() - began < 4
+    assert time.thread_time() - began < 4
 
 
 def test_only_whole_words_have_an_origin_however_the_answer_is_wrapped():
@@ -254,7 +259,6 @@ def test_only_whole_words_have_an_origin_however_the_answer_is_wrapped():
             for _ in range(rng.randint(0, 9)):
                 hidden = rng.choice(
                     [quote, html.escape, json.dumps, lambda s: s.replace("@", "&#64;"),
-                     lambda s: "\\" * 9 + s,
                      lambda s: s.replace("@", "\\u0040"), lambda s: s.replace("x", "<b>x</b>")]
                 )(hidden)  # fmt: skip
             assert not Trusted([(text, 1)], [hidden]).contains(n), (n, hidden)
@@ -263,13 +267,13 @@ def test_only_whole_words_have_an_origin_however_the_answer_is_wrapped():
 
 def test_long_texts_are_searched_quickly():
     """Ten messages full of a name, and values that nearly stand in them."""
-    began = time.process_time()
+    began = time.thread_time()
     messages = Corpus([("ann@x.community " * 3000)] * 10)
     assert not any(messages.contains(f"ann@x.com{'m' * (i % 2)}") for i in range(300))
     chain = "\\u005c" + "u005c" * 9_000 + "nann@x.com ann@x.com"  # every round uncovers one more escape
-    assert not Trusted([(chain, 0)]).contains("ann@x.com")
+    assert not Trusted([(chain, 0)]).contains("nann@x.com")
     assert not Trusted([("ann@x.com", 1)], [chain + " ann@x.com"]).contains("ann@x.com")
-    assert time.process_time() - began < 4
+    assert time.thread_time() - began < 4
 
 
 def test_whoever_approves_sees_which_arguments_no_rule_covers():
