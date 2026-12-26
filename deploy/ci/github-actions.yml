@@ -10,4 +10,5 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check && uv run ruff format --check
       - run: uv run mypy
+      - run: mkdir -p .tools && scripts/detector_model.sh
       - run: uv run pytest -q

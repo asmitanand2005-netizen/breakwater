@@ -12,11 +12,15 @@ dependencies = [
   "httptools",
   "mcp==2.4.1",
   "msgspec",
+  "onnxruntime>=1.32.0",
   "opentelemetry-exporter-otlp-proto-http",
   "opentelemetry-sdk",
+  "presidio-analyzer>=2.2.366",
   "protobuf",
   "pyjwt",
+  "pyyaml>=6.0.5",
   "redis",
+  "tokenizers>=1.0.1",
   "uvicorn",
   "uvloop",
 ]
@@ -40,6 +44,7 @@ dev = [
     "pytest-timeout>=2.4.0",
     "granian>=2.8.10",
     "httpx>=0.29.0",
+    "types-pyyaml>=6.0.12.20261223",
 ]
 
 [build-system]
@@ -50,6 +55,7 @@ build-backend = "hatchling.build"
 packages = ["src/breakwater"]
 
 [tool.pytest.ini_options]
+markers = ["timing: fails if something takes too long"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-n 6"

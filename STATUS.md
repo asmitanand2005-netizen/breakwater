@@ -1,7 +1,7 @@
 # Status
 
-**Now:** stage 3 is built and in review on branch `stage-3-gateway`.
-**Next:** merge stage 3, then stage 5 (branch `stage-5`), then stage 6. Work happens in the worktree `.tools/bench-tree`.
+**Now:** stages 1, 2, 3, 5 and 6 are merged into `main`. Nothing is running. Results and open ends are in [HANDOFF.md](HANDOFF.md).
+**Next:** stage 4, started by the owner.
 
 ## Stage 4 is skipped for now (owner, 2026-12-25)
 The owner will start the comparison. Until then: run no benchmarks and quote no latency numbers.
@@ -18,7 +18,7 @@ Always: stay inside WSL. No Windows programs, nothing under /mnt/c.
 | --- | --- |
 | 1 Harness | done, evidence in docs/verification/stage1-* |
 | 2 LiteLLM baseline | done: 50 rps not sustained on this laptop (3 of 5 repeats valid), see DECISIONS.md D5 |
-| 3 Gateway core | in review |
-| 4 Comparison | skipped for now, the owner will start it |
-| 5 MCP gateway | - |
-| 6 Injection defence | - |
+| 3 Gateway core | done, evidence in docs/verification/stage3-*; its benchmark is stage 4 |
+| 4 Comparison | **not run**, the owner will start it |
+| 5 MCP gateway | done, evidence in docs/verification/stage5-* |
+| 6 Injection defence | done, evidence in docs/verification/stage6-*; guard frozen |

@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 UV := source ./env.sh && uv
-.PHONY: proto services services-down setup check lint types test bench-smoke bench-direct
+.PHONY: detector eval-injection proto services services-down setup check lint types test bench-smoke bench-direct
 
 setup:            ## install the locked environment into the repo
 	$(UV) sync
@@ -22,7 +22,10 @@ services:         ## PostgreSQL, Redis and Jaeger for the tests, on 127.0.0.1 on
 services-down:
 	docker compose -f tests/compose.yaml down -v
 
-test: services
+detector:         ## the injection classifier, 270 MB once
+	@scripts/detector_model.sh
+
+test: services detector
 	$(UV) run pytest -q
 
 check: ; $(MAKE) -j3 lint types test
@@ -39,3 +42,8 @@ sweep-litellm:    ## short sweep to choose the best LiteLLM variant (rule: DECIS
 
 baseline-litellm: ## full protocol for the chosen variant against the mock alone, about 75 min
 	$(UV) run python -m bench.run --targets direct,litellm-granian --rates 50 --name litellm-baseline
+
+INJECTION := eval/injection
+eval-injection: services detector  ## replay the frozen sessions through the gateway and print the tables
+	$(UV) run python -m eval.injection.replay $(INJECTION)/held_out/sessions.jsonl.gz results/injection
+	$(UV) run python -m eval.injection.report results/injection $(addprefix $(INJECTION)/held_out/,sessions.jsonl.gz agentdojo.json retail.json)

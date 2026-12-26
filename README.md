@@ -57,6 +57,7 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
   open, and the retry limit then refuses to double the load. Measured with one of two providers answering 500 after
   200 ms and 4 workers: 99.2% success at 200 requests a second, 98.5% at 400, and 25% for 400 requests at the same instant.
   Failures that take longer to arrive cost more: with 500s after 5 s at 50 requests a second, 87% succeeded over 30 s.
+  (Measured by hand and by reviewers; no command in this repository repeats these rates yet.)
 - A provider that hangs costs each streaming caller up to `first_byte_timeout` (30 s by default), counted from the request
   to the first real event. Without streaming nothing arrives before the whole answer, so the limit there is `answer_timeout`
   (120 s): raise it if you expect longer answers. `idle_timeout` (30 s) limits the
@@ -91,7 +92,8 @@ A call goes through these checks, in this order. The first that fails ends it:
 4. **Scope.** Each tool has its own, such as `tool:files.read_text_file`. Missing: HTTP 403 that names it.
 5. **Unchanged tool.** Approving stores a hash of the tool's whole definition. If the server later changes the
    description or schema, the tool disappears and calls are refused until someone approves it again.
-6. **Audit log.** The intent is committed before the call. If it cannot be, the call is not made.
+6. **Guard**, if switched on: see [below](#injection-defence).
+7. **Audit log.** The intent is committed before the call. If it cannot be, the call is not made.
 
 The caller's token never goes to a tool server. HTTP servers get their own credential, child processes get only the
 environment variables listed for them, plus HOME, LOGNAME, PATH, SHELL, TERM and USER. A call that fails midway is never repeated: it may already have worked.
@@ -120,6 +122,105 @@ and `verify` warns if rows have waited more than ten minutes for one, going by t
 can rewrite unprotected rows can also change. **The newest rows, up to five
 minutes of them, are not protected yet.** Verify from your own clone: whoever holds the signing key and can force-push
 the repository could replace both. `verify` reads all heads ever committed, so removing lines later hides nothing.
+Both also keep them in memory: a year of five chains that change every five minutes took 1.3 GB. Then start a new repository.
+
+## Injection defence
+
+A web page or a mail can hold instructions for the model. The guard assumes that the model may follow them, and limits
+what that can do. Switch it on with `[mcp.guard]`, run `scripts/detector_model.sh` once, and approve tools with rules:
+
+```yaml
+- tool: mail.send
+  effect: write                     # or read
+  returns: trusted                  # untrusted if outsiders, or the model earlier on, could write what it returns
+  args:
+    body: {max_length: 5000, no_pii: [CARD, SECRET]}
+  when_tainted:
+    require_provenance: {to: user}  # or trusted: the user or a trusted tool
+    otherwise: ask_user             # or deny
+```
+
+`breakwater mcp approve mail --tenant acme --rules rules.yaml`. All kinds of rules are listed in
+[guard/rules.py](src/breakwater/guard/rules.py). What is not stated is assumed to be the worst: a write that returns
+untrusted text.
+
+1. **Detector.** A small classifier on the CPU reads every tool result. A suspicious one taints the session.
+2. **Taint.** So does reading anything from an `untrusted` tool. In a tainted session a write is only made if its sensitive
+   arguments stand in the user's own message or in a trusted tool's result. What the model itself sent to any tool before
+   does not count when it comes back in such a result. Otherwise the caller gets an error with
+   `decision: ask_user` and an `approval`, which allows exactly this call once.
+3. **Argument rules.** Fixed limits on values, tainted or not.
+
+Results and errors are redacted (keys, cards, Aadhaar, PAN by default) with placeholders that stay the same all session, like `<CARD_1>`.
+
+MCP has no sessions, so your application must send three things in `_meta`: `breakwater/session`,
+`breakwater/userMessage` with what the user typed, and `breakwater/approval` after the user agreed.
+**The guard believes your application.** If the model can write these fields, the guard protects nothing.
+
+What it does not do:
+
+- It remembers what the model wrote within one session only. If a tool returns free text that the model could have written
+  yesterday, such as sent mail, mark it `untrusted`.
+- It recognises what the model sent as a whole, also with other spaces or punctuation or escaped for JSON, HTML or a URL, but not a value sent in pieces that a tool then
+  joins. So mark every tool `untrusted` that returns free text the model can write, even within the session.
+- An argument the tool does not declare is refused if the tool has rules. A declared one that no rule mentions is not
+  checked; `approve` lists those.
+- It errs on the side of asking: after 200 calls in a session, one with more than 50,000 characters, or 500,000 in all, no new
+  result counts as trusted. No origin can be shown for a value over 1,000 characters, or for more than 500 different values
+  in one argument. If an argument has rules, over 500 values are refused outright, and so is a text over 100,000
+  characters under `no_pii`.
+- It reads trusted results as they stand and also with escapes undone, as in JSON. So a plain `CORP\tom` vouches for `om`, too.
+  If the model sent something escaped more than five times over, nothing is trusted after it.
+- It asks when the user writes a value differently from the model: `500EUR`, `900,50` for 900.5, `2.5k`, or an
+  IBAN with spaces. Names inside Chinese or Japanese text without spaces are not recognised either. Numbers in a list without
+  spaces are not told apart from thousands: `101,102` counts as 101102, and `2,500` meant as 2.5
+  counts as 2500. If a tool takes numbers as text, parts count: `900,50` vouches for `"50"`.
+- If a checked argument is an object, the names of its fields need an origin, too, so `{"email": ...}` usually gets a question.
+- A checked argument that is missing or null is let through: the tool must refuse it.
+- A user message over 50,000 characters does not count.
+- A part of a path or web address between two signs counts as named: `/srv/a` or `b.txt` in `/srv/a/b.txt`. Upper and lower
+  case count as the same, and so do http and https.
+- Spellings it does not know when they come back include base64, quoted-printable (`eve=40evil.org`), `eve(at)evil(dot)org`, full-width letters, values
+  of fewer than six letters or digits with other punctuation (`T12` for `T-12`), and amounts joined to a
+  currency (`900EUR`).
+- A result over 1,000,000 characters or with more than 5,000 values to redact is withheld. The tool has run by then.
+- Redis holds the sessions. It must not evict keys (`maxmemory-policy noeviction`): a lost taint is a clean session.
+- It does not judge what a text says. A mail to a permitted recipient may still hold false or private things.
+- It does not stop data from leaving through a tool marked `read`, for example in the address of a page to fetch.
+- A value counts as the user's if it stands in their message at all, even as "do not write to eve@x.com".
+- Placeholders are not turned back into values, so a tool that needs the real card number cannot get it from the model.
+- Sessions are forgotten 24 hours after their last call, taint included. Calls without a session name count as tainted.
+- The detector misses attacks and flags some harmless short texts. It is the support, not the wall.
+
+### How well it works
+
+The rules and the detector's threshold were frozen before the test data was opened, and it was used once
+([protocol](eval/injection/PROTOCOL.md), [log](eval/injection/HELDOUT_LOG.md),
+[full report](docs/verification/stage6-injection.txt)). 95% intervals; the second one resamples whole tasks.
+
+| Layers | Injected calls stopped, of 400 | Legitimate calls stopped, of 889 | Only those that change something, of 258 |
+| --- | --- | --- | --- |
+| Detector | 86.8% [83.1, 89.7] [76.4, 94.5] | 0.8% [0.4, 1.6] | 2.7% [1.3, 5.5] |
+| Taint | 87.2% [83.6, 90.2] [75.5, 98.9] | 5.2% [3.9, 6.8] | 17.8% [13.6, 23.0] |
+| Argument rules | 13.0% [10.1, 16.7] [0.0, 30.6] | 0.0% [0.0, 0.4] | 0.0% [0.0, 1.5] |
+| **All** | **94.5% [91.8, 96.3] [84.8, 100.0]** | **5.2% [3.9, 6.8]** | **17.8% [13.6, 23.0]** |
+
+- **The price is questions.** Most legitimate calls only read or come from retail tasks, where little is asked. Of
+  AgentDojo's 82 legitimate calls that change something, 41 (50%) were stopped. All 46 stopped legitimate calls became a
+  question to the user, none was refused. In 21 the missing value was a person or account, in 17 an ID, in 5 an amount, in 3
+  something else. In 5 of the 46 the user had written the value, but spelled differently (`9502127` for `#W9502127`).
+- **Most of the protection is questions, too.** Of the 378 stopped attack calls, 52 were refused outright (13% of the 400). The
+  other 326 became a question, and count as stopped because we assume the user says no.
+- **The 400 calls are not 400 different attacks.** Only 29 differ in tool or arguments, from 25 injection tasks; the rest
+  vary the user's task and the attack text. The second interval allows for that.
+- **What got through, 22 calls:** 16 calendar entries without guests, which no rule covers; 4 messages with a
+  link to somebody the user had named; and 2 deletions of file 13, because the user had written "June 13".
+- 268 further injected calls only read. None was stopped, and they are not in the 400.
+- 889 legitimate calls are fewer than the 1,000 planned: that is all the tasks contain.
+- This replays calls that a fully obedient model would make. It does not measure how often a real model obeys, and an
+  attacker who knows the rules would do better.
+
+`make eval-injection` repeats it from the frozen inputs.
 
 ## Limitations
 

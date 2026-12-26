@@ -1,0 +1,91 @@
+caught    src/breakwater/guard/guard.py|if "arguments" in self._cfg.layers else None|if False else None|tests/test_guard.py -k lift_an_argument  <- FAILED tests/test_guard.py::test_an_approval_does_not_lift_an_argument_rule
+caught    src/breakwater/guard/guard.py|and rules.returns == "untrusted"|and False|tests/test_guard.py -k web_taints  <- FAILED tests/test_guard.py::test_reading_the_web_taints_the_session
+caught    src/breakwater/guard/guard.py|if session.taint and rules.effect == "write":|if False:|tests/test_guard.py -k web_taints  <- FAILED tests/test_guard.py::test_reading_the_web_taints_the_session
+caught    src/breakwater/guard/guard.py|Session\(taint="no session named"\)|Session()|tests/test_guard.py -k without_a_session  <- FAILED tests/test_guard.py::test_without_a_session_name_every_write_is_suspect
+caught    src/breakwater/guard/guard.py|check.rules.returns == "trusted" and|True and|tests/test_guard.py -k laundered  <- FAILED tests/test_guard.py::test_a_value_cannot_be_laundered_through_a_trusted_record[guarded0]
+caught    src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and suspicious:|tests/test_guard.py -k cannot_read  <- FAILED tests/test_guard.py::test_what_the_detector_cannot_read_taints
+caught    src/breakwater/guard/guard.py|== "trusted" and not suspicious|== "trusted"|tests/test_guard.py -k poisoned  <- FAILED tests/test_guard.py::test_no_trust_in_a_poisoned_or_echoing_trusted_tool
+caught    src/breakwater/guard/guard.py|if check.key and \(suspicious or unreadable\):|if check.key and unreadable:|tests/test_guard.py -k poisoned  <- FAILED tests/test_guard.py::test_no_trust_in_a_poisoned_or_echoing_trusted_tool
+caught    src/breakwater/guard/guard.py|if key and first.seen:|if False:|tests/test_guard.py -k placeholders  <- FAILED tests/test_guard.py::test_results_are_redacted_with_stable_placeholders
+caught    src/breakwater/guard/session.py|\(tenant, subject, session\)\)|(tenant, session))|tests/test_guard.py -k other_users  <- FAILED tests/test_guard.py::test_other_users_do_not_share_a_session
+caught    src/breakwater/guard/session.py|getdel|get|tests/test_guard.py -k one_call_once  <- FAILED tests/test_guard.py::test_an_approval_fits_one_call_once
+caught    src/breakwater/guard/guard.py|"tool": tool, "args": arguments|"tool": tool|tests/test_guard.py -k one_call_once  <- FAILED tests/test_guard.py::test_an_approval_fits_one_call_once
+caught    src/breakwater/guard/detector.py|truncation=None||tests/test_guard.py -k detector  <- FAILED tests/test_guard.py::test_the_detector_reads_all_of_a_long_text
+caught    src/breakwater/guard/session.py|f"\{len\(p\)\}:\{p\}"|p|tests/test_guard.py -k "session"  <- FAILED tests/test_guard.py::test_sessions_cannot_be_confused
+caught    src/breakwater/guard/rules.py|and v not in rule.in_set|and False|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule0-good0-bad0]
+caught    src/breakwater/guard/detector.py|if len\(starts\) > MAX_WINDOWS:|if False:|tests/test_guard.py -k detector  <- FAILED tests/test_guard.py::test_the_detector_reads_all_of_a_long_text
+caught    src/breakwater/guard/rules.py|posixpath.normpath\(v\)|v|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule2-good2-bad2]
+caught    src/breakwater/guard/rules.py|not abs\(_number\(v\)\) <= rule.max|_number(v) > rule.max|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule3-good3-bad3]
+caught    src/breakwater/guard/rules.py|not in rule.allowed_domains|in ()|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule1-good1-bad1]
+caught    src/breakwater/guard/rules.py|<= _SQL_BEFORE_BRACKET|is not None|tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule6-good6-bad6]
+caught    src/breakwater/guard/rules.py|, forbid_unknown_fields=True||tests/test_guard.py -k strict  <- FAILED tests/test_guard.py::test_the_rules_file_is_strict
+caught    src/breakwater/guard/rules.py|return "no provenance rule for this tool"|return None|tests/test_guard.py -k web_taints  <- FAILED tests/test_guard.py::test_reading_the_web_taints_the_session
+caught    src/breakwater/guard/rules.py|\(\?!\\.\\w.\['’\]\(\?!s\\b\)\\w\)||tests/test_guard.py  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/guard/rules.py|and not _SQL_WRITES.search\(body\)||tests/test_guard.py  <- FAILED tests/test_guard.py::test_argument_rules[rule6-good6-bad6]
+caught    src/breakwater/mcp/proxy.py|, RedisError\) as e|) as e|tests/test_guard.py -k no_memory  <- FAILED tests/test_guard.py::test_no_memory_means_no_call
+caught    src/breakwater/mcp/proxy.py|raise Withheld from e|return result|tests/test_guard.py -k withholds  <- FAILED tests/test_guard.py::test_a_broken_check_withholds_the_result
+caught    src/breakwater/cli.py|raise SystemExit\(f"\{r.tool\} has no argument|print(f"{r.tool} has no argument|tests/test_mcp.py -k looked_at  <- FAILED tests/test_mcp.py::test_approving_needs_the_tool_that_was_looked_at
+caught    src/breakwater/mcp/proxy.py|if policy.rules and not self._guard:|if False:|tests/test_guard.py  <- FAILED tests/test_guard.py::test_rules_without_a_guard_refuse[guarded0]
+caught    src/breakwater/guard/guard.py|await self._store.add_sent\(key, arguments\)|pass|tests/test_guard.py -k laundered  <- FAILED tests/test_guard.py::test_a_value_cannot_be_laundered_through_a_trusted_record[guarded0]
+caught    src/breakwater/guard/guard.py|and not result.is_error||tests/test_guard.py -k error_does_not  <- FAILED tests/test_guard.py::test_an_error_does_not_vouch_and_a_broken_check_withholds_it
+caught    src/breakwater/guard/guard.py|if result.structured_content is not None:|if False:|tests/test_guard.py -k wherever  <- FAILED tests/test_guard.py::test_attacks_are_seen_wherever_they_are_in_an_answer[raises]
+caught    src/breakwater/guard/guard.py|        if meta:|        if False:|tests/test_guard.py -k wherever  <- FAILED tests/test_guard.py::test_attacks_are_seen_wherever_they_are_in_an_answer[with_meta]
+caught    src/breakwater/guard/rules.py|for x in \(k, \*leaves\(v\)\)|for x in leaves(v)|tests/test_guard.py -k "argument_rules or provenance"  <- FAILED tests/test_guard.py::test_argument_rules[rule1-good1-bad1]
+caught    src/breakwater/guard/guard.py|or rules.when_tainted.otherwise == "ask_user":|or True:|tests/test_guard.py -k deny_leaves  <- FAILED tests/test_guard.py::test_deny_leaves_nothing_to_approve
+caught    src/breakwater/guard/guard.py|"key": key, "who"|"who"|tests/test_guard.py -k belongs  <- FAILED tests/test_guard.py::test_an_approval_belongs_to_its_session_user_and_tool
+caught    src/breakwater/guard/guard.py|"tool": tool, "args"|"args"|tests/test_guard.py -k belongs  <- FAILED tests/test_guard.py::test_an_approval_belongs_to_its_session_user_and_tool
+caught    src/breakwater/guard/rules.py|in self._sent\[:before\]|in self._sent|tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
+caught    src/breakwater/guard/rules.py|unquote\(_unescape_once\(text, keep_letters\)\)|_unescape_once(text, keep_letters)|tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
+caught    src/breakwater/guard/rules.py|            _number\(str\(value\).replace\(",", ""\)\) in self._numbers\n            or|           |tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
+caught    src/breakwater/guard/rules.py|or \(len\(squeezed\) >= 6 and squeezed in self._all_squeezed\)||tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
+caught    src/breakwater/guard/rules.py|before > len\(self._sent\)|False|tests/test_guard.py -k must_be_known  <- FAILED tests/test_guard.py::test_what_was_sent_must_be_known_to_trust_a_result
+caught    src/breakwater/guard/session.py|ex=APPROVAL_SECONDS|ex=TTL_SECONDS|tests/test_guard.py -k belongs  <- FAILED tests/test_guard.py::test_an_approval_belongs_to_its_session_user_and_tool
+caught    src/breakwater/guard/session.py|p.expire\(f"\{key\}:\{part\}", TTL_SECONDS\)|pass|tests/test_guard.py -k extends_all  <- FAILED tests/test_guard.py::test_every_call_extends_all_of_the_session
+caught    src/breakwater/mcp/proxy.py|raise checked from e|raise|tests/test_guard.py -k wherever  <- FAILED tests/test_guard.py::test_attacks_are_seen_wherever_they_are_in_an_answer[raises]
+caught    src/breakwater/guard/rules.py|if len\(found\) <= MAX_VALUES else None||tests/test_guard.py -k many_values  <- FAILED tests/test_guard.py::test_many_values_are_quick_or_refused
+caught    src/breakwater/mcp/proxy.py|if policy.rules and isinstance\(arguments, dict\) and \(extra|if False and (extra|tests/test_guard.py -k undeclared  <- FAILED tests/test_guard.py::test_undeclared_arguments_are_refused
+caught    src/breakwater/guard/guard.py|if k not in \("decision", "approval"\)||tests/test_guard.py -k only_the_gateway  <- FAILED tests/test_guard.py::test_only_the_gateway_asks_for_approval
+caught    src/breakwater/guard/rules.py|r"\\b\(\\w\+\)|r"(\\w+)|tests/test_guard.py -k hostile_values  <- FAILED tests/test_guard.py::test_rules_are_quick_on_hostile_values[value0]
+caught    src/breakwater/guard/rules.py|\(type\(v\), v\): v|v: v|tests/test_guard.py -k argument_rules  <- FAILED tests/test_guard.py::test_argument_rules[rule3-good3-bad3]
+caught    src/breakwater/guard/rules.py|if len\(value\) > MAX_VALUE:|if False:|tests/test_guard.py -k huge_values  <- FAILED tests/test_guard.py::test_nothing_is_kept_of_huge_values
+caught    src/breakwater/guard/rules.py|len\(str\(v\)\) > MAX_SCANNED|False|tests/test_guard.py -k many_values  <- FAILED tests/test_guard.py::test_many_values_are_quick_or_refused
+caught    src/breakwater/guard/rules.py|html.unescape\(unquote\(_unescape_once\(text, keep_letters\)\)\)|unquote(_unescape_once(text, keep_letters))|tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
+caught    src/breakwater/guard/rules.py|Corpus\(\[text, _fully\(_unescape_once, text\) or ""\]\)|Corpus([text])|tests/test_guard.py -k as_a_whole  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/guard/session.py|if len\(text\) > MAX_CHARS:|if False:|tests/test_guard.py -k "limited_amount or limited_number"  <- FAILED tests/test_guard.py::test_a_session_remembers_a_limited_amount[guarded0]
+caught    src/breakwater/guard/session.py|return bool\(total <= MAX_TOTAL\)|return True|tests/test_guard.py -k "limited_amount or limited_number"  <- FAILED tests/test_guard.py::test_a_session_remembers_a_limited_amount[guarded0]
+caught    src/breakwater/guard/session.py|await self._redis.sismember\(name, text\) or||tests/test_guard.py -k "limited_amount or limited_number"  <- FAILED tests/test_guard.py::test_a_session_keeps_a_limited_number_of_messages
+caught    src/breakwater/guard/guard.py|if len\(text\) > MAX_RESULT:|if False:|tests/test_guard.py -k too_big  <- FAILED tests/test_guard.py::test_results_too_big_to_check_are_withheld
+caught    src/breakwater/guard/guard.py|if len\(first.seen\) > MAX_PLACEHOLDERS:|if False:|tests/test_guard.py -k too_big  <- FAILED tests/test_guard.py::test_results_too_big_to_check_are_withheld
+caught    src/breakwater/guard/guard.py|"who": \[tenant, subject\]|"who": []|tests/test_guard.py -k without_a_name  <- FAILED tests/test_guard.py::test_an_approval_without_a_name_for_the_session_still_belongs_to_one_user
+caught    src/breakwater/guard/guard.py|for b in result.content if b.meta\]|for b in []]|tests/test_guard.py -k wherever  <- FAILED tests/test_guard.py::test_attacks_are_seen_wherever_they_are_in_an_answer[block_meta]
+caught    src/breakwater/guard/rules.py|text\).lower\(\)|text).casefold()|tests/test_guard.py -k as_a_whole  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/guard/rules.py|Corpus\(\[text, _fully|Corpus(["", _fully|tests/test_guard.py -k as_a_whole  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/guard/rules.py|sorted\(results, key=lambda r: r\[1\]\)|list(results)|tests/test_guard.py -k must_be_known  <- FAILED tests/test_guard.py::test_what_was_sent_must_be_known_to_trust_a_result
+caught    src/breakwater/guard/guard.py|if k != SERVER_INFO\}|}|tests/test_guard.py -k exactly_what  <- FAILED tests/test_guard.py::test_the_detector_sees_exactly_what_the_tool_said
+caught    src/breakwater/guard/rules.py|before > len\(self._sent\)|before > len(self._sent) + 1|tests/test_guard.py -k must_be_known  <- FAILED tests/test_guard.py::test_what_was_sent_must_be_known_to_trust_a_result
+caught    src/breakwater/guard/rules.py|MAX_LAYERS = 6|MAX_LAYERS = 2|tests/test_guard.py -k however_the_answer  <- FAILED tests/test_guard.py::test_only_whole_words_have_an_origin_however_the_answer_is_wrapped
+caught    src/breakwater/guard/session.py|or await self._redis.scard\(name\) >= MAX_TEXTS||tests/test_guard.py -k limited_number  <- FAILED tests/test_guard.py::test_a_session_keeps_a_limited_number_of_messages
+caught    src/breakwater/guard/rules.py|return self._unreadable or|return|tests/test_guard.py -k "vouch or however"  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
+caught    src/breakwater/guard/rules.py|\(\?<!\[\\w\+\\\\-\]\{t\}\)||tests/test_guard.py  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/guard/rules.py|\(\?<!\\w@\{t\}\)||tests/test_guard.py -k "whole or origin"  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/cli.py|if stray := |if False and |tests/test_mcp.py -k looked_at  <- FAILED tests/test_mcp.py::test_approving_needs_the_tool_that_was_looked_at
+caught    src/breakwater/guard/rules.py|\(\?<!\\w\['’.\]\{t\}\)||tests/test_guard.py  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/guard/rules.py|if m\[5\].isalpha\(\)|if m[5] in "nrt"|tests/test_guard.py  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/guard/rules.py|any\(not _splits\(self._text, m.start\(\), m.end\(\)\) for m in found\)|any(True for m in found)|tests/test_guard.py -k whole  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/guard/rules.py|\(\?!\[\\w@\+\\\\-\]\)||tests/test_guard.py  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/guard/rules.py|unicodedata.normalize\("NFC", text\)|text|tests/test_guard.py  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/guard/rules.py|\(\?!s\\b\)||tests/test_guard.py -k as_a_whole  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/guard/rules.py|_fully\(partial\(_decode_once, keep_letters=True\), text\),||tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
+caught    src/breakwater/guard/rules.py|or \(core is not None and core.search\(self._text\) is not None\)||tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
+caught    src/breakwater/guard/rules.py|_fully\(decode, bare\),||tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
+caught    src/breakwater/guard/rules.py|text\[max\(0, start - 1\) : start\] \+ ||tests/test_guard.py -k as_a_whole  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
+caught    src/breakwater/guard/rules.py|\(\?!\\w.,\\d\)"|(?!\\w)"|tests/test_guard.py -k which_numbers  <- FAILED tests/test_guard.py::test_which_numbers_the_user_wrote
+caught    src/breakwater/guard/rules.py|in self._sure_numbers|in self._numbers|tests/test_guard.py -k which_numbers  <- FAILED tests/test_guard.py::test_which_numbers_the_user_wrote
+caught    src/breakwater/guard/session.py|, ensure_ascii=False||tests/test_guard.py -k limited_number  <- FAILED tests/test_guard.py::test_a_session_keeps_a_limited_number_of_messages
+caught    src/breakwater/guard/rules.py|\(\?<!\\d,\)||tests/test_guard.py -k which_numbers  <- FAILED tests/test_guard.py::test_which_numbers_the_user_wrote
+caught    src/breakwater/guard/rules.py|\(\?!\\w.,\\d\)"|(?!,\\d)"|tests/test_guard.py -k which_numbers  <- FAILED tests/test_guard.py::test_which_numbers_the_user_wrote
+caught    src/breakwater/guard/rules.py|if isinstance\(value, int\) and abs\(value\) >= 2\*\*53:|if False:|tests/test_guard.py -k which_numbers  <- FAILED tests/test_guard.py::test_which_numbers_the_user_wrote
+caught    src/breakwater/guard/rules.py|_SURE_NUMBER = re.compile\(r"\(\?<!\[\\w.\]\)|_SURE_NUMBER = re.compile(r"|tests/test_guard.py -k which_numbers  <- FAILED tests/test_guard.py::test_which_numbers_the_user_wrote
+caught    src/breakwater/guard/rules.py|if isinstance\(value, int\) and abs\(value\)|if isinstance(value, int) and value|tests/test_guard.py -k which_numbers  <- FAILED tests/test_guard.py::test_which_numbers_the_user_wrote
+caught    src/breakwater/guard/rules.py|,\\d\{2,3\}|,\\d{1,3}|tests/test_guard.py -k which_numbers  <- FAILED tests/test_guard.py::test_which_numbers_the_user_wrote
+caught    src/breakwater/guard/rules.py|\[1-9\]\\d\{0,2\}|\\d{1,3}|tests/test_guard.py -k which_numbers  <- FAILED tests/test_guard.py::test_which_numbers_the_user_wrote

@@ -1,7 +1,8 @@
 """The MCP endpoint: one address in front of many servers.
 
 The official SDK speaks the protocol, including header checks and older clients. This module decides
-who may do what, in this order: token, rate limit, policy, scope, unchanged tool, audit log, call.
+who may do what, in this order: token, rate limit, policy, scope, unchanged tool, guard, audit log, call.
+The guard (guard/guard.py) then sees the result before the caller does.
 """
 
 import asyncio
@@ -21,15 +22,19 @@ from mcp.server.lowlevel import Server
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import CallToolRequestParams, CallToolResult, ListToolsResult, Tool
 from opentelemetry import trace
+from redis.exceptions import RedisError
 
 from breakwater.audit import chain
 from breakwater.audit.chain import canonical_json
 from breakwater.authz.oauth import Caller, InvalidToken, KeysUnavailable, TokenVerifier
-from breakwater.authz.policy import PolicyStore
+from breakwater.authz.policy import Policy, PolicyStore
 from breakwater.config import McpConfig
 from breakwater.core.errors import GatewayError
 from breakwater.db import bounded
+from breakwater.guard.guard import Check, Guard
 from breakwater.guard.pii import Redactor
+from breakwater.guard.rules import Rules
+from breakwater.guard.session import read_meta
 from breakwater.limits.lease import LeasedBucket, Limit, connect
 from breakwater.mcp.registry import public_name, split_name, tool_hash
 from breakwater.mcp.upstream import OutcomeUnknown, Unavailable, Upstream
@@ -52,6 +57,10 @@ class Refusal:
     scope: str | None = None  # what to ask the authorization server for, when that would help
 
 
+class Withheld(Exception):
+    """The tool ran, but the guard could not check what it returned."""
+
+
 class McpApp:
     def __init__(self, cfg: McpConfig, pool: asyncpg.Pool) -> None:
         self._cfg, self._pool = cfg, pool
@@ -63,6 +72,7 @@ class McpApp:
         self._tokens = TokenVerifier(cfg.issuer, cfg.resource, cfg.jwks_url, cfg.tenant_claim)
         self._policies = PolicyStore(pool)
         self._redis = connect(os.environ[cfg.redis_url_env])
+        self._guard = Guard(cfg.guard, self._redis) if cfg.guard else None
         self._limit = Limit(cfg.rate, cfg.burst, cfg.batch)
         self._buckets: dict[str, LeasedBucket] = {}
         self.upstreams = {name: Upstream(name, c) for name, c in cfg.servers.items()}
@@ -101,6 +111,8 @@ class McpApp:
         await asyncio.gather(*self._writing)
         await asyncio.gather(*(u.stop() for u in self.upstreams.values()))
         await self._redis.aclose()
+        if self._guard:
+            self._guard.close()
 
     # --- HTTP: everything that has its own status code ---
 
@@ -140,15 +152,15 @@ class McpApp:
             if named:
                 request_id, name, arguments = named
                 try:
-                    refusal = await self._decide(caller, name)
-                    if refusal:
+                    refusal = await self._decide(caller, name, arguments)
+                    if isinstance(refusal, Refusal):
                         await self._log_refusal(caller, name, arguments, refusal)
                 except Unavailable as e:
                     return await _rpc_error(send, 503, request_id, UPSTREAM, str(e))
                 except (asyncpg.PostgresError, OSError, TimeoutError):
                     log.exception("cannot decide or log")
                     return await _rpc_error(send, 503, request_id, INTERNAL, "cannot check access right now")
-                if refusal:
+                if isinstance(refusal, Refusal):
                     challenge = 'Bearer error="insufficient_scope"'
                     if refusal.scope:
                         challenge += f', scope="{refusal.scope}"'
@@ -174,7 +186,7 @@ class McpApp:
 
     # --- decisions ---
 
-    async def _decide(self, caller: Caller, name: str) -> Refusal | None:
+    async def _decide(self, caller: Caller, name: str, arguments: Any) -> Refusal | Policy:
         server, tool = split_name(name)
         if "\0" in name:  # PostgreSQL cannot even look for it
             return Refusal("no_policy", "no such tool")
@@ -188,16 +200,25 @@ class McpApp:
             return Refusal("tool_gone", f"{server} no longer offers {tool}")
         if tool_hash(offered) != policy.tool_hash:
             return Refusal("tool_changed", f"{name} changed since it was approved")
-        return None
+        if policy.rules and not self._guard:
+            return Refusal("guard_off", f"{name} has argument rules, but the guard is switched off")
+        known = offered.input_schema.get("properties", {})
+        if policy.rules and isinstance(arguments, dict) and (extra := arguments.keys() - known.keys()):
+            # No rule can look at what whoever approved the tool never saw.
+            return Refusal("unknown_argument", f"{name} has no argument {ascii(min(extra))[:100]}")
+        return policy
 
     async def _append(self, tenant: str, event: dict[str, Any]) -> None:
         await bounded(chain.append(self._pool, tenant, event))
 
-    async def _log_refusal(self, caller: Caller, name: str, arguments: Any, refusal: Refusal) -> None:
+    async def _log_refusal(
+        self, caller: Caller, name: str, arguments: Any, refusal: Refusal, check: Check | None = None
+    ) -> None:
         log.warning("refused %s for tenant %s: %s", name[:200], caller.tenant, refusal.reason)
         await self._append(caller.tenant, {
             "type": "refusal", "subject": caller.subject, "tool": Redactor().text(name[:200]),
             "arguments": _loggable(arguments), "reason": refusal.reason,
+            "asked_user": check is not None and check.approval is not None, **(check.notes if check else {}),
         })  # fmt: skip
 
     # --- MCP methods, called by the SDK once the message is known to be well formed ---
@@ -233,33 +254,63 @@ class McpApp:
             span.set_attribute("gen_ai.operation.name", "execute_tool")
             span.set_attribute("gen_ai.tool.name", params.name)
             try:
-                refusal = await self._decide(caller, params.name)
-                if refusal:
-                    await self._log_refusal(caller, params.name, params.arguments, refusal)
-                    raise MCPError(REFUSED, refusal.message)
+                policy = await self._decide(caller, params.name, params.arguments)
+                if isinstance(policy, Refusal):
+                    await self._log_refusal(caller, params.name, params.arguments, policy)
+                    raise MCPError(REFUSED, policy.message)
+                check = None
+                if self._guard:
+                    check = await self._guard.before(
+                        caller.tenant, caller.subject, params.name, policy.rules or Rules(),
+                        params.arguments or {}, read_meta(params.meta),
+                    )  # fmt: skip
+                    if check.blocked:
+                        await self._log_refusal(
+                            caller, params.name, params.arguments, Refusal(check.blocked, ""), check
+                        )
+                        raise _blocked(params.name, check)
                 call_id = uuid.uuid4().hex
                 await self._append(caller.tenant, {
                     "type": "intent", "call_id": call_id, "subject": caller.subject, "tool": params.name,
-                    "arguments": _loggable(params.arguments),
+                    "arguments": _loggable(params.arguments), **(check.notes if check else {}),
                 })  # fmt: skip
             except Unavailable as e:
                 raise MCPError(UPSTREAM, str(e)) from e
-            except (asyncpg.PostgresError, OSError, TimeoutError, ValueError) as e:
-                log.exception("the call was not logged, so it is not made")
-                raise MCPError(INTERNAL, "cannot log this call, so it was not made") from e
+            except (asyncpg.PostgresError, OSError, TimeoutError, ValueError, RedisError) as e:
+                log.exception("the call was not checked or logged, so it is not made")
+                raise MCPError(INTERNAL, "cannot check or log this call, so it was not made") from e
             outcome, began = "cancelled", time.monotonic()
             try:
                 result = await self.upstreams[server].call(caller.tenant, tool, params.arguments)
                 outcome = "tool_error" if result.is_error else "ok"
+                if self._guard and check:
+                    try:
+                        return await self._guard.after(check, params.name, result)
+                    except Exception as e:
+                        raise Withheld from e
                 return result
+            except Withheld as e:
+                outcome += ", result withheld"
+                log.exception("a result of %s could not be checked", params.name)
+                text = f"{params.name} ran, but its result could not be checked and is withheld"
+                raise MCPError(INTERNAL, text) from e
             except Unavailable as e:
                 outcome = "not_sent"
                 raise MCPError(UPSTREAM, str(e)) from e
             except OutcomeUnknown as e:
                 outcome = "unknown"
                 raise MCPError(UPSTREAM, f"{e}. It may have taken effect; it was not repeated.") from e
-            except MCPError:
+            except MCPError as e:
                 outcome = "refused_by_server"
+                if self._guard and check:
+                    try:
+                        checked = await self._guard.after_error(check, params.name, e)
+                    except Exception as broken:
+                        outcome += ", result withheld"
+                        log.exception("an error of %s could not be checked", params.name)
+                        text = f"{params.name} failed, and its error could not be checked and is withheld"
+                        raise MCPError(INTERNAL, text) from broken
+                    raise checked from e
                 raise
             except Exception as e:
                 outcome = "unknown"
@@ -270,6 +321,7 @@ class McpApp:
                 event = {
                     "type": "result", "call_id": call_id, "outcome": outcome,
                     "duration_ms": round((time.monotonic() - began) * 1000),
+                    **({"detector": check.notes["detector"]} if check and "detector" in check.notes else {}),
                 }  # fmt: skip
                 # The caller hanging up must not stop this row from being written.
                 writing = asyncio.create_task(self._log_result(caller.tenant, event))
@@ -283,6 +335,14 @@ class McpApp:
         except Exception:
             # The tool has run; failing the call now would invite a repeat. The lone intent says "unknown".
             log.exception("could not log the result of call %s", event["call_id"])
+
+
+def _blocked(name: str, check: Check) -> MCPError:
+    if not check.approval:
+        return MCPError(REFUSED, f"{name} was blocked: {check.blocked}", {"decision": "deny"})
+    # For the host application: show the user the call, and if they agree repeat it with this approval.
+    data = {"decision": "ask_user", "approval": check.approval}
+    return MCPError(REFUSED, f"{name} needs the user's approval: {check.blocked}", data)
 
 
 def _loggable(arguments: Any) -> Any:

@@ -61,6 +61,7 @@ async def offered_tools(cfg: Config, server: str) -> dict[str, Any]:
 
 async def mcp_command(cfg: Config, dsn: str, a: argparse.Namespace) -> None:
     from breakwater.authz.policy import Policy, approve
+    from breakwater.guard import rules
     from breakwater.mcp.registry import public_name, tool_hash
 
     tools = await offered_tools(cfg, a.server)
@@ -77,13 +78,25 @@ async def mcp_command(cfg: Config, dsn: str, a: argparse.Namespace) -> None:
         if at and seen != tool_hash(tools[n]).hex():
             raise SystemExit(f"{n} is not what you looked at: read it again. Nothing was approved")
         names.append(n)
+    given = rules.load(a.rules) if a.rules else {}
+    for n in names:
+        if r := given.get(public_name(a.server, n)):
+            if wrong := rules.check_against_schema(r, tools[n].input_schema):
+                raise SystemExit(f"{r.tool} has no argument {', '.join(wrong)}: nothing was approved")
+    known = {public_name(a.server, n) for n in names}
+    if stray := [t for t in given if t.startswith(f"{a.server}.") and t not in known]:
+        raise SystemExit(f"rules for tools that are not being approved: {', '.join(stray)}")
     conn = await asyncpg.connect(dsn)
     try:
         for n in names:
             full = public_name(a.server, n)
-            policy = Policy(a.server, n, f"tool:{full}", tool_hash(tools[n]))
+            r = given.get(full)
+            policy = Policy(a.server, n, (r and r.scope) or f"tool:{full}", tool_hash(tools[n]), r)
             version = await approve(conn, a.tenant, policy)
-            print(f"approved {full} for {a.tenant}, version {version}, scope {policy.scope}")
+            has = "with" if r else "no"
+            print(f"approved {full} for {a.tenant}, version {version}, scope {policy.scope}, {has} rules")
+            if r and (free := rules.without_rule(r, tools[n].input_schema)):
+                print(f"    no rule looks at: {', '.join(free)}")
     finally:
         await conn.close()
 
@@ -120,7 +133,9 @@ async def audit_command(dsn: str, a: argparse.Namespace) -> int:
         print("warning: no published heads given, so a full rewrite of a chain would go unnoticed")
     for r in reports:
         state = "ok" if r.ok else "FAILED"
-        print(f"{state}  {r.chain}: {r.rows} rows read, {r.anchored} covered by a published head")
+        print(
+            f"{state}  {ascii(r.chain)[1:-1]}: {r.rows} rows read, {r.anchored} covered by a published head"
+        )
         if r.problem:
             print(f"    first broken row {r.first_bad}: {r.problem}")
         if r.waiting_minutes > 10:
@@ -147,6 +162,7 @@ def main() -> None:
     y.add_argument("server")
     y.add_argument("tools", nargs="*", help="NAME, or NAME@HASH as shown by `mcp tools`. Default: every tool")
     y.add_argument("--tenant", required=True)
+    y.add_argument("--rules", help="YAML with rules on arguments, see guard/rules.py")
     audit = sub.add_parser("audit", help="the tamper-evident log").add_subparsers(dest="audit", required=True)
     v = audit.add_parser("verify", help="recompute the chains; names the first broken row")
     v.add_argument("--clone", help="your own clone of the repository with the published heads")

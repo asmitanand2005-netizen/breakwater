@@ -1,0 +1,7 @@
+{
+ "retail: calls that end in an error": 18,
+ "retail: legitimate sessions": 112,
+ "retail: legitimate sessions' normal calls": 550,
+ "retail: tasks": 114,
+ "retail: tasks without calls": 2
+}

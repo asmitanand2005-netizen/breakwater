@@ -1,5 +1,6 @@
 import asyncio
 import json
+import secrets
 import shutil
 import subprocess
 import sys
@@ -171,6 +172,7 @@ async def test_rows_waiting_long_for_a_head_are_pointed_out(pool, database, keys
     await rebuild(pool)
     [r] = await verify(database, anchors, public)
     assert r.ok and r.waiting_minutes > 10
+    await chain.append(pool, "a", {"n": 3})  # its head covers the row before it, too
     anchors += await anchor.publish(pool, private, clones[0])
     [r] = await verify(database, anchors, public)
     assert r.ok and r.waiting_minutes == 0
@@ -301,6 +303,23 @@ async def test_old_heads_do_not_slow_publishing_down(pool, keys, clones, monkeyp
     assert len(checks) == 6001  # each signature once
 
 
+async def test_the_first_commit_is_read_whatever_git_is_set_to(pool, keys, clones):
+    private, public = keys
+    ours, _ = clones
+    await chain.append(pool, "a", {})
+    assert len(await anchor.publish(pool, private, ours)) == 1
+    run_git("-C", ours, "config", "log.showRoot", "false")
+    assert await anchor.publish(pool, private, ours) == []
+
+
+def test_a_helper_that_got_away_does_not_hold_us_up(clones, monkeypatch):
+    monkeypatch.setattr(anchor, "GIT_SECONDS", 0.5)
+    began = time.monotonic()
+    with pytest.raises(ValueError, match="took over"):
+        anchor._git(clones[0], "-c", "alias.zz=!setsid sleep 12", "zz")
+    assert time.monotonic() - began < 8
+
+
 async def test_publishing_survives_tags_and_stalled_connections(pool, keys, clones, tmp_path, monkeypatch):
     private, public = keys
     ours, theirs = clones
@@ -318,10 +337,45 @@ async def test_publishing_survives_tags_and_stalled_connections(pool, keys, clon
     await chain.append(pool, "a", {})
     assert [a.sequence for a in await anchor.publish(pool, private, ours)] == [3]
     monkeypatch.setattr(anchor, "GIT_SECONDS", 0.5)
+    host = f"{secrets.token_hex(8)}.invalid"  # the search below sees the whole machine
     run_git("-C", ours, "config", "core.sshCommand", "sleep 30;")
-    run_git("-C", ours, "remote", "set-url", "origin", "ssh://nowhere.invalid/x")
+    run_git("-C", ours, "remote", "set-url", "origin", f"ssh://{host}/x")
     with pytest.raises(ValueError, match=r"took over 0\.5 s"):
         await anchor.publish(pool, private, ours)
+    # Its helpers are stopped too. They would otherwise pile up, round after round.
+    left = await asyncio.create_subprocess_exec("pgrep", "-f", f"sleep 30; .*{host}")
+    assert await left.wait() == 1  # none
+
+
+async def test_publishing_does_not_wait_for_a_stuck_database(pool, keys, clones, monkeypatch):
+    await chain.append(pool, "a", {})
+    monkeypatch.setattr("breakwater.db.TIMEOUT_SECONDS", 0.5)
+    async with pool.acquire() as c, c.transaction():
+        await c.execute("LOCK TABLE audit_head")
+        with pytest.raises(TimeoutError, match="does not answer"):
+            await asyncio.wait_for(anchor.publish(pool, keys[0], clones[0]), 30)
+    async with pool.acquire() as c, c.transaction():
+        await c.execute("LOCK TABLE audit_anchor")
+        with pytest.raises(TimeoutError, match="does not answer"):
+            await asyncio.wait_for(anchor.publish(pool, keys[0], clones[0]), 30)
+    assert await anchor.publish(pool, keys[0], clones[0]) == []  # it went out before
+
+
+async def test_publish_forever_goes_on_and_remembers(monkeypatch):
+    rounds = []
+
+    async def publish(pool, key, clone, checked):
+        rounds.append(checked)
+        if len(rounds) == 1:
+            raise OSError("the network is down")
+        if len(rounds) == 3:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(anchor, "publish", publish)
+    monkeypatch.setattr(anchor, "EVERY_SECONDS", 0)
+    with pytest.raises(asyncio.CancelledError):
+        await anchor.publish_forever(None, None, "x")
+    assert rounds[0] is rounds[1] is rounds[2]
 
 
 async def test_a_chain_that_got_shorter_is_not_published(pool, keys, clones, caplog):
