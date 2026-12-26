@@ -177,6 +177,7 @@ def test_a_value_must_stand_in_the_text_as_a_whole():
     assert not Corpus(["Ann'sofi and Ann\u2019x"]).contains("Ann")
     assert not Corpus(["o\u2019brien@x.com"]).contains("brien@x.com")
     assert not Corpus(["ann@x.com"]).contains("x.com")
+    assert Corpus(["Tell @Ann"]).contains("Ann")
     assert not Corpus(["\u0930\u093e\u092e"]).contains("\u092e")
     assert Corpus(["Rene\u0301e"]).contains("Ren\u00e9e")
     assert Trusted([(r"ask CORP\tom", 0)]).contains(r"CORP\tom")
