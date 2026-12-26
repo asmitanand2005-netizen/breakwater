@@ -74,4 +74,4 @@ caught    src/breakwater/guard/rules.py|if m\[5\].isalpha\(\)|if m[5] in "nrt"|t
 caught    src/breakwater/guard/rules.py|_fully\(decode, bare\),||tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
 caught    src/breakwater/guard/rules.py|any\(not _splits\(self._text, m.start\(\), m.end\(\)\) for m in found\)|any(True for m in found)|tests/test_guard.py -k whole  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
 caught    src/breakwater/guard/rules.py|unicodedata.normalize\("NFC", text\)|text|tests/test_guard.py  <- FAILED tests/test_guard.py::test_a_value_must_stand_in_the_text_as_a_whole
-SURVIVED  src/breakwater/guard/rules.py|_fully\(partial\(_decode_once, keep_letters=True\), text\),||tests/test_guard.py -k vouch
+caught    src/breakwater/guard/rules.py|_fully\(partial\(_decode_once, keep_letters=True\), text\),||tests/test_guard.py -k vouch  <- FAILED tests/test_guard.py::test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote
