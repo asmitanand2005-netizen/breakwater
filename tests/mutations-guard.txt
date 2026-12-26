@@ -21,7 +21,7 @@ src/breakwater/guard/rules.py|<= _SQL_BEFORE_BRACKET|is not None|tests/test_guar
 src/breakwater/guard/rules.py|and not _SQL_WRITES.search\(body\)||tests/test_guard.py
 src/breakwater/guard/rules.py|, forbid_unknown_fields=True||tests/test_guard.py -k strict
 src/breakwater/guard/rules.py|return "no provenance rule for this tool"|return None|tests/test_guard.py -k web_taints
-src/breakwater/guard/rules.py|\(\?!\\.\\w\)\(|(|tests/test_guard.py
+src/breakwater/guard/rules.py|\(\?!\['’.\]\\w\)||tests/test_guard.py
 src/breakwater/mcp/proxy.py|if policy.rules and not self._guard:|if False:|tests/test_guard.py
 src/breakwater/mcp/proxy.py|raise Withheld from e|return result|tests/test_guard.py -k withholds
 src/breakwater/mcp/proxy.py|, RedisError\) as e|) as e|tests/test_guard.py -k no_memory
@@ -37,7 +37,7 @@ src/breakwater/guard/rules.py|for x in \(k, \*leaves\(v\)\)|for x in leaves(v)|t
 src/breakwater/guard/rules.py|in self._sent\[:before\]|in self._sent|tests/test_guard.py -k vouch
 src/breakwater/guard/rules.py|or _number\(value\) in self._numbers||tests/test_guard.py -k vouch
 src/breakwater/guard/rules.py|or \(len\(short\) >= 6 and short in self._all_squeezed\)||tests/test_guard.py -k vouch
-src/breakwater/guard/rules.py|unquote\(_unescaped\(text\)\)|_unescaped(text)|tests/test_guard.py -k vouch
+src/breakwater/guard/rules.py|unquote\(_unescape_once\(text, keep_letters\)\)|_unescape_once(text, keep_letters)|tests/test_guard.py -k vouch
 src/breakwater/guard/session.py|p.expire\(f"\{key\}:\{part\}", TTL_SECONDS\)|pass|tests/test_guard.py -k extends_all
 src/breakwater/guard/session.py|ex=APPROVAL_SECONDS|ex=TTL_SECONDS|tests/test_guard.py -k belongs
 src/breakwater/mcp/proxy.py|raise checked from e|raise|tests/test_guard.py -k wherever
@@ -49,8 +49,8 @@ src/breakwater/guard/rules.py|if len\(found\) <= MAX_VALUES else None||tests/tes
 src/breakwater/guard/rules.py|if len\(value\) > MAX_VALUE:|if False:|tests/test_guard.py -k many_values
 src/breakwater/guard/rules.py|len\(str\(v\)\) > MAX_SCANNED|False|tests/test_guard.py -k many_values
 src/breakwater/guard/rules.py|\(type\(v\), v\): v|v: v|tests/test_guard.py -k argument_rules
-src/breakwater/guard/rules.py|html.unescape\(unquote\(_unescaped\(text\)\)\)|unquote(_unescaped(text))|tests/test_guard.py -k vouch
-src/breakwater/guard/rules.py|Corpus\(\[_unescaped\(text\)\]\)|Corpus([text])|tests/test_guard.py -k as_a_whole
+src/breakwater/guard/rules.py|html.unescape\(unquote\(_unescape_once\(text, keep_letters\)\)\)|unquote(_unescape_once(text, keep_letters))|tests/test_guard.py -k vouch
+src/breakwater/guard/rules.py|Corpus\(\[_fully\(_unescape_once, text\) or ""\]\)|Corpus([text])|tests/test_guard.py -k as_a_whole
 src/breakwater/guard/session.py|return bool\(total <= MAX_TOTAL\)|return True|tests/test_guard.py -k "limited_amount or limited_number"
 src/breakwater/guard/session.py|if len\(text\) > MAX_CHARS:|if False:|tests/test_guard.py -k "limited_amount or limited_number"
 src/breakwater/guard/session.py|await self._redis.sismember\(name, text\) or||tests/test_guard.py -k "limited_amount or limited_number"
@@ -59,13 +59,19 @@ src/breakwater/guard/guard.py|if len\(first.seen\) > MAX_PLACEHOLDERS:|if False:
 src/breakwater/guard/guard.py|for b in result.content if b.meta\]|for b in []]|tests/test_guard.py -k wherever
 src/breakwater/guard/guard.py|"who": \[tenant, subject\]|"who": []|tests/test_guard.py -k without_a_name
 src/breakwater/guard/guard.py|if k != SERVER_INFO\}|}|tests/test_guard.py -k exactly_what
-src/breakwater/guard/rules.py|Corpus\(\[_unescaped\(text\)\]\)|Corpus([text, _unescaped(text)])|tests/test_guard.py -k line_break
+src/breakwater/guard/rules.py|Corpus\(\[_fully\(_unescape_once, text\) or ""\]\)|Corpus([text, _fully(_unescape_once, text) or ""])|tests/test_guard.py -k line_break
 src/breakwater/guard/rules.py|text.lower\(\)|text.casefold()|tests/test_guard.py -k as_a_whole
 src/breakwater/guard/rules.py|sorted\(results, key=lambda r: r\[1\]\)|list(results)|tests/test_guard.py -k must_be_known
 src/breakwater/guard/rules.py|before > len\(self._sent\)|before > len(self._sent) + 1|tests/test_guard.py -k must_be_known
 src/breakwater/guard/session.py|or await self._redis.scard\(name\) >= MAX_TEXTS||tests/test_guard.py -k limited_number
 src/breakwater/guard/rules.py|MAX_LAYERS = 6|MAX_LAYERS = 2|tests/test_guard.py -k however_the_answer
-src/breakwater/guard/rules.py|return ""  # made|return text  # made|tests/test_guard.py -k searched_quickly
-src/breakwater/guard/rules.py|\(\?<!\\w\\.\{t\}\)||tests/test_guard.py
-src/breakwater/guard/rules.py|\(\?<!\[\\w@\+-\]\{t\}\)||tests/test_guard.py
+src/breakwater/guard/rules.py|return self._unreadable or|return|tests/test_guard.py -k "vouch or however"
+src/breakwater/guard/rules.py|\(\?<!\\w\['’.\]\{t\}\)||tests/test_guard.py
+src/breakwater/guard/rules.py|\(\?<!\[\\w@\+\\\\-\]\{t\}\)||tests/test_guard.py
 src/breakwater/cli.py|if stray := |if False and |tests/test_mcp.py -k looked_at
+src/breakwater/guard/rules.py|\(\?!\[\\w@\+\\\\-\]\)||tests/test_guard.py
+src/breakwater/guard/rules.py|unicodedata.normalize\("NFC", text\)|text|tests/test_guard.py
+src/breakwater/guard/rules.py|if m\[5\].isalpha\(\)|if m[5] in "nrt"|tests/test_guard.py
+src/breakwater/guard/rules.py|any\(not _splits\(self._text, m.start\(\), m.end\(\)\) for m in found\)|any(True for m in found)|tests/test_guard.py -k whole
+src/breakwater/guard/rules.py|_fully\(decode, bare\), ||tests/test_guard.py -k however_the_answer
+src/breakwater/guard/rules.py|, _fully\(partial\(_decode_once, keep_letters=True\), text\)||tests/test_guard.py -k however_the_answer

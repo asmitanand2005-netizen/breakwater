@@ -113,7 +113,7 @@ class SessionStore:
         """Kept with the number of calls before it, since only what was sent earlier can be an echo."""
         sent = await self._redis.llen(f"{key}:sent")  # type: ignore[misc]
         if TOO_MUCH.encode() not in await self._redis.lrange(f"{key}:sent", 0, -1):  # type: ignore[misc]
-            await self._add(key, "trusted", json.dumps([text, sent]))
+            await self._add(key, "trusted", json.dumps([text, sent], ensure_ascii=False))
 
     async def taint(self, key: str, why: str) -> None:
         async with self._redis.pipeline(transaction=True) as p:

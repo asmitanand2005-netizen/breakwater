@@ -19,4 +19,7 @@ P
   # A set-up that breaks proves nothing about the tests: look at it by hand.
   else echo "NO TEST FAILED  $2  <- $(grep -m1 "^ERROR\|^E  " "$d/out.txt" || tail -1 "$d/out.txt")"; fi
 }
+mkdir "$tmp/0"; git archive HEAD | tar x -C "$tmp/0"; mkdir "$tmp/0/.tools"; ln -s "$(readlink -f .tools)/detector" "$tmp/0/.tools/detector"
+(cd "$tmp/0" && PYTHONPATH=src:. "$OLDPWD/.venv/bin/python" -m pytest -q -p no:cacheprovider >out.txt 2>&1) ||
+  { echo "The tests fail without any change, so nothing can be learnt:"; tail -5 "$tmp/0/out.txt"; exit 1; }
 i=0; while read -r line; do [ -n "$line" ] && { i=$((i + 1)); run $i "$line" & (( i % 4 == 0 )) && wait; }; done; wait

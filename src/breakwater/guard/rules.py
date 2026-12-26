@@ -19,8 +19,9 @@ import html
 import math
 import posixpath
 import re
-from collections.abc import Iterable, Sequence
-from functools import cached_property
+import unicodedata
+from collections.abc import Callable, Iterable, Sequence
+from functools import cached_property, partial
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import unquote
@@ -198,7 +199,9 @@ _NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?!\w)")
 
 
 def _plain(text: str) -> str:
-    text = re.sub(r"\s+", " ", text.lower()).strip()  # casefold would make "ß" the same as "ss"
+    text = re.sub(
+        r"\s+", " ", unicodedata.normalize("NFC", text).lower()
+    ).strip()  # casefold would make "ß" the same as "ss"
     return re.sub(r"\bhttps?://", "", text)
 
 
@@ -207,32 +210,45 @@ _ESCAPE = re.compile(
 )  # the fourth: YAML breaks long quoted texts like this
 
 
-def _unescaped(text: str) -> str:
-    """Undoes the escapes of JSON and YAML, as in "Zo\\u00eb", "People:\\nann@x.com"."""
+def _unescape_once(text: str, keep_letters: bool = False) -> str:
+    """keep_letters: read "\\\\n" as "n" and not as a line break."""
 
     def one(m: re.Match[str]) -> str:
         if code := m[1] or m[2] or m[3]:
             return chr(n) if (n := int(code, 16)) < 0x110000 else " "
-        if m[5]:
-            return " " if m[5] in "nrt" else m[5]
+        if m[5]:  # letters stand for line breaks, tabs and the like
+            return " " if m[5].isalpha() and not keep_letters else m[5]
         return " " if m[4] else ""
 
-    # Many servers put JSON text into a field of JSON, so there can be several layers.
-    for _ in range(MAX_LAYERS):
-        if (plainer := _ESCAPE.sub(one, text)) == text:
-            break
-        text = plainer
-    else:
-        return ""  # made to be hard to read, so nothing is learnt from it
     # Two \\u for one character come out as halves; this joins them.
-    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    return _ESCAPE.sub(one, text).encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
+def _decode_once(text: str, keep_letters: bool) -> str:
+    return html.unescape(unquote(_unescape_once(text, keep_letters)))
+
+
+def _fully(once: Callable[[str], str], text: str) -> str | None:
+    """Repeats a decoding, since many servers put JSON text into a field of JSON. None: too many layers."""
+    for _ in range(MAX_LAYERS):
+        if (plainer := once(text)) == text:
+            return text
+        text = plainer
+    return None
 
 
 def _whole(text: str) -> str:
     """The neighbours may not extend it: "ann@x.com" is not in "joann@x.com" nor in "ann@x.com.evil.org".
-    A full stop only counts as a neighbour when more text follows it directly."""
+    A full stop or an apostrophe only counts as a neighbour when more text follows it directly."""
     t = re.escape(text)  # comes first, since a search for plain text is many times faster
-    return rf"{t}(?![\w@+-])(?!\.\w)(?<![\w@+-]{t})(?<!\w\.{t})"
+    return rf"{t}(?![\w@+\\-])(?!['’.]\w)(?<![\w@+\\-]{t})(?<!\w['’.]{t})"
+
+
+def _splits(text: str, start: int, end: int) -> bool:
+    """Marks belong to the letter before them, as in many Indian scripts, but are no letters to "\\w"."""
+    return any(
+        unicodedata.category(c)[0] == "M" for c in text[max(0, start - 1) : start] + text[end : end + 1]
+    )
 
 
 def _squeezed(text: str) -> str:
@@ -265,7 +281,10 @@ class Corpus:
         if len(value) > MAX_VALUE:
             return False
         wanted = _plain(value).rstrip("/")
-        return wanted != "" and re.search(_whole(wanted), self._text) is not None
+        if wanted == "":
+            return False
+        found = re.finditer(_whole(wanted), self._text)
+        return any(not _splits(self._text, m.start(), m.end()) for m in found)
 
     def hints_at(self, value: Any) -> bool:
         """Like contains, but also if it is written differently: 900 and "900.00", "a b.c" and "ab.c"."""
@@ -281,8 +300,19 @@ class _Sent(Corpus):
     """Also as it looks to a tool that decodes it."""
 
     def __init__(self, text: str) -> None:
-        decoded = html.unescape(unquote(_unescaped(text)))
-        super().__init__([text, decoded, re.sub(r"<[^<>]*>", "", decoded)])
+        decode, bare = partial(_decode_once, keep_letters=False), text.replace("\\", "")
+        # Nobody knows how the tool will read it, so each way counts.
+        readings = [
+            _fully(decode, text),
+            _fully(decode, bare),
+            _fully(partial(_decode_once, keep_letters=True), text),
+        ]
+        self._unreadable = None in readings  # so it may hold anything
+        decoded = [r or "" for r in readings]
+        super().__init__([text, *decoded, *(re.sub(r"<[^<>]*>", "", d) for d in decoded)])
+
+    def hints_at(self, value: Any) -> bool:
+        return self._unreadable or super().hints_at(value)
 
 
 class Trusted:
@@ -297,7 +327,7 @@ class Trusted:
     @cached_property
     def _results(self) -> list[tuple[Corpus, int]]:
         # Not as it stands: in "Team:\\nann@x.com" that would vouch for nann@x.com as well.
-        return [(Corpus([_unescaped(text)]), before) for text, before in self._given]
+        return [(Corpus([_fully(_unescape_once, text) or ""]), before) for text, before in self._given]
 
     @cached_property
     def _sent(self) -> list[_Sent]:

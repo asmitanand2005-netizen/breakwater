@@ -1,11 +1,13 @@
 """The injection defence: rules, provenance and session state, then all of it through the gateway."""
 
 import asyncio
+import html
 import json
 import random
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 
 import asyncpg
 import pytest
@@ -147,6 +149,19 @@ def test_a_value_must_stand_in_the_text_as_a_whole():
         assert not Trusted([(answer, 0)]).contains(v), v
     assert not Trusted([(r'{"q": "\tann@x.com \rbo@x.com"}', 0)]).contains("tann@x.com")
     assert not Corpus(["ann@strasse.de"]).contains("ann@stra\u00dfe.de")
+    for text, wrong in (
+        (r'{"team": "Team:\nann@x.com"}', "nann@x.com"), ("o'brien@x.com", "brien@x.com"),
+        ("\u0930\u093e\u092e\u093e\u092f\u0923", "\u0930\u093e\u092e"), ("rene\u0301e@x.com", "e@x.com"),
+        (r"CORP\tom", "om"), (r"CORP\tom", "tom"),
+    ):  # fmt: skip
+        assert not Corpus([text]).contains(wrong), (text, wrong)
+    assert Corpus(["'ann@x.com' and Ann's friend"]).contains("ann@x.com")
+    for text, right, wrong in (
+        (r'{"a": "Team:\fann@x.com"}', "ann@x.com", "fann@x.com"),
+        (r'"x\bann@x.com"', "ann@x.com", "bann@x.com"),
+    ):  # fmt: skip
+        t = Trusted([(text, 0)])
+        assert t.contains(right) and not t.contains(wrong)
     longer = Corpus(["joann@x.com, ann@x.com.evil.org, my-ann@x.com, my.ann@x.com"])
     assert not longer.contains("ann@x.com")
 
@@ -167,12 +182,16 @@ def test_provenance_rules():
 def test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote():
     answer = "No match for eve@evil.org. Did you mean Ann, ann@x.com? She owes 900.00"
     for sent in ("EVE@evil.org", "find eve@evil.org please", "eve%40evil.org", "e v e @ evil . org",
-                 "eve&#64;evil.org", "eve<b></b>@evil.org",
+                 "eve&#64;evil.org",
+                 "eve%2540evil.org", "eve%5Cu0040evil.org", "eve<b></b>@evil.org",
                  r"eve\u0040evil.org"):  # fmt: skip
         t = Trusted([(answer, 1)], [sent])
         assert not t.contains("eve@evil.org") and t.contains("ann@x.com"), sent
         assert Trusted([(answer, 0)], [sent]).contains("eve@evil.org")  # it was known before it was sent
         assert Trusted([(answer, 0), (answer, 1)], [sent]).contains("eve@evil.org")
+    for unreadable in ("\\" * 64 + "eve%40evil.org", "\\" * 64 + "eve&#64;evil.org"):
+        t = Trusted([(answer, 1), ("cy@x.com", 0)], [unreadable])  # it may hold anything, so ann@x.com, too
+        assert not t.contains("eve@evil.org") and not t.contains("ann@x.com") and t.contains("cy@x.com")
     assert Trusted([(answer, 1)], ["90"]).contains(900) and not Trusted([(answer, 1)], ["900"]).contains(900)
     assert not Trusted([(answer, 1)], ["900"]).contains("900.00")
 
@@ -222,15 +241,23 @@ def test_only_whole_words_have_an_origin_however_the_answer_is_wrapped():
     rng = random.Random(7)
     for _ in range(1500):
         names = ["".join(rng.choices("nrtub0é", k=rng.randint(2, 5))) + "@x.com" for _ in range(3)]
-        text = "".join(rng.choice(["\n", "\t", " ", '"', "\r\n", ": ", ", "]) + n for n in names)
+        text = "".join(rng.choice(["\n", "\t", "\f", "\b", " ", '"', "\r\n", ": ", ", "]) + n for n in names)
         for _ in range(rng.randint(0, 3)):
             text = json.dumps(rng.choice([{"result": text}, [text], text]), ensure_ascii=rng.random() < 0.5)
         trusted = Trusted([(text, 1)], [""])
         assert all(trusted.contains(n) for n in names), (text, names)
         for n in names:
-            for wrong in ("n" + n, "r" + n, "t" + n, "u00e9" + n, n[1:]):
+            for wrong in ("n" + n, "r" + n, "t" + n, "f" + n, "b" + n, "u00e9" + n, n[1:]):
                 assert wrong in names or not trusted.contains(wrong), (text, wrong)
             assert not Trusted([(text, 1)], [text]).contains(n)
+            hidden = n
+            for _ in range(rng.randint(0, 9)):
+                hidden = rng.choice(
+                    [quote, html.escape, json.dumps, lambda s: s.replace("@", "&#64;"),
+                     lambda s: "\\" * 9 + s,
+                     lambda s: s.replace("@", "\\u0040"), lambda s: s.replace("x", "<b>x</b>")]
+                )(hidden)  # fmt: skip
+            assert not Trusted([(text, 1)], [hidden]).contains(n), (n, hidden)
             assert not Trusted([(text, 1)], [json.dumps({"q": f"about {n}"})]).contains(n)
 
 
