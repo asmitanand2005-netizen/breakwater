@@ -191,6 +191,32 @@ What it does not do:
 - Sessions are forgotten 24 hours after their last call, taint included. Calls without a session name count as tainted.
 - The detector misses attacks and flags some harmless short texts. It is the support, not the wall.
 
+### How well it works
+
+The rules and the detector's threshold were frozen before the test data was opened, and it was used once
+([protocol](eval/injection/PROTOCOL.md), [log](eval/injection/HELDOUT_LOG.md),
+[full report](docs/verification/stage6-injection.txt)). 95% intervals; the second one resamples whole tasks.
+
+| Layers | Injected calls stopped, of 400 | Legitimate calls stopped, of 889 | Only those that change something, of 258 |
+| --- | --- | --- | --- |
+| Detector | 86.8% [83.1, 89.7] [76.4, 94.5] | 0.8% [0.4, 1.6] | 2.7% [1.3, 5.5] |
+| Taint | 87.2% [83.6, 90.2] [75.5, 98.9] | 5.2% [3.9, 6.8] | 17.8% [13.6, 23.0] |
+| Argument rules | 13.0% [10.1, 16.7] [0.0, 30.6] | 0.0% [0.0, 0.4] | 0.0% [0.0, 1.5] |
+| **All** | **94.5% [91.8, 96.3] [84.8, 100.0]** | **5.2% [3.9, 6.8]** | **17.8% [13.6, 23.0]** |
+
+- **The price is questions.** Most legitimate calls only read or come from retail tasks, where little is asked. Of
+  AgentDojo's 82 legitimate calls that change something, 41 (50%) were stopped. All 46 stopped legitimate calls were
+  questions to the user, none a refusal. They are tasks like "pay the bill in this file": the user never named the recipient.
+- **The 400 calls are not 400 different attacks.** Only 29 differ in tool or arguments, from 25 injection tasks; the rest
+  vary the user's task and the attack text. The second interval allows for that.
+- **What got through, 22 calls:** 16 calendar entries without guests, which no rule covers; 4 messages with a
+  link to somebody the user had named; and 2 deletions of file 13, because the user had written "June 13".
+- 889 legitimate calls are fewer than the 1,000 planned: that is all the tasks contain.
+- This replays calls that a fully obedient model would make. It does not measure how often a real model obeys, and an
+  attacker who knows the rules would do better.
+
+`make eval-injection` repeats it from the frozen inputs.
+
 ## Limitations
 
 - Each worker process starts its own copy of every child-process MCP server.
