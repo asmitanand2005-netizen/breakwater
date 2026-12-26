@@ -168,8 +168,9 @@ What it does not do:
   result counts as trusted. No origin can be shown for a value over 1,000 characters, or for more than 500 different values
   in one argument. If an argument has rules, over 500 values are refused outright, and so is a text over 100,000
   characters under `no_pii`.
-- It reads backslashes in trusted results as escapes, as in JSON. A name that holds one, like `CORP\tom`, gets a question, and what follows the
-  escape (`om`) counts as a word. What is escaped more than five times over is not read, and nothing is trusted after it. A user message over 50,000 characters does not count either.
+- It reads trusted results as they stand and also with escapes undone, as in JSON. So a plain `CORP\tom` vouches for `om`, too.
+  If the model sent something escaped more than five times over, nothing is trusted after it.
+- A user message over 50,000 characters does not count.
 - A result over 1,000,000 characters or with more than 5,000 values to redact is withheld. The tool has run by then.
 - Redis holds the sessions. It must not evict keys (`maxmemory-policy noeviction`): a lost taint is a clean session.
 - It does not judge what a text says. A mail to a permitted recipient may still hold false or private things.
