@@ -192,7 +192,7 @@ def test_a_trusted_tool_does_not_vouch_for_what_the_model_wrote():
         assert Trusted([(answer, 0)], [sent]).contains("eve@evil.org")  # it was known before it was sent
         assert Trusted([(answer, 0), (answer, 1)], [sent]).contains("eve@evil.org")
     # "\\n" may be read as a line break or as "n", and "\\u000b" as a character or as it stands.
-    for name, sent in (("nun@x.com", r"\nun%40x.com"), ("u000b@x.com", r"\u000b%40x.com")):
+    for name, sent in (("nun@x.com", r"\nun\u0040x.com"), ("u000b@x.com", r"\u000b%40x.com")):
         assert not Trusted([(name, 1)], [sent]).contains(name)
     for unreadable in ("\\" * 64 + "eve%40evil.org", "\\" * 64 + "eve&#64;evil.org"):
         t = Trusted([(answer, 1), ("cy@x.com", 0)], [unreadable])  # it may hold anything, so ann@x.com, too
