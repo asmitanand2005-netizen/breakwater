@@ -195,7 +195,14 @@ def _number(v: Any) -> float:
         return math.nan
 
 
+# To doubt a number, any reading will do. To trust one, its commas must part thousands (1,500 or 1,00,000):
+# "900,50" is how half the world writes 900.5, and must not become 90050.
 _NUMBER = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?(?!\w)")
+_SURE_NUMBER = re.compile(r"(?<![\w.])(?<!\d,)-?(?:\d{1,3}(?:,\d{2,3})*,\d{3}|\d+)(?:\.\d+)?(?!\w|,\d)")
+
+
+def _numbers_in(text: str, pattern: re.Pattern[str]) -> set[float]:
+    return {float(n.replace(",", "")) for n in pattern.findall(text)}
 
 
 def _plain(text: str) -> str:
@@ -281,7 +288,11 @@ class Corpus:
 
     @cached_property
     def _numbers(self) -> set[float]:
-        return {float(n.replace(",", "")) for n in _NUMBER.findall(self._text)}
+        return _numbers_in(self._text, _NUMBER)
+
+    @cached_property
+    def _sure_numbers(self) -> set[float]:
+        return _numbers_in(self._text, _SURE_NUMBER)
 
     @cached_property
     def _all_squeezed(self) -> str:
@@ -290,8 +301,10 @@ class Corpus:
     def contains(self, value: Any) -> bool:
         if isinstance(value, bool) or value is None:
             return False
+        if isinstance(value, int) and abs(value) >= 2**53:
+            value = str(value)[:MAX_VALUE] if abs(value) < 10**MAX_VALUE else ""  # a float would round it
         if isinstance(value, int | float):
-            return _number(value) in self._numbers
+            return _number(value) in self._sure_numbers
         if len(value) > MAX_VALUE:  # before anything is kept of it
             return False
         pattern, _, _ = _wanted(value)
@@ -302,7 +315,7 @@ class Corpus:
         """Whether something like it stands there: "eve's" for eve, "900.00" for 900, "a b.c" for ab.c."""
         _, core, squeezed = _wanted(str(value))
         return (
-            _number(value) in self._numbers
+            _number(str(value).replace(",", "")) in self._numbers
             or (core is not None and core.search(self._text) is not None)
             or (len(squeezed) >= 6 and squeezed in self._all_squeezed)
         )

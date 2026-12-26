@@ -192,6 +192,22 @@ def test_a_value_must_stand_in_the_text_as_a_whole():
     assert not longer.contains("ann@x.com")
 
 
+def test_which_numbers_the_user_wrote():
+    for text, right, wrong in (
+        ("Pay 900,50 EUR", [], [90050, 900, 50, 900.5]), ("Pay 12,5", [], [125, 12, 5]),
+        ("Pay 1,500", [1500], [1, 500]), ("Pay 1,00,000 and 1,234,567.89.", [100000, 1234567.89], [567.89]),
+        ("Pay 40, 50 and 60", [40, 50, 60], [4050]), ("Pay 1,5000", [], [15000, 1, 5000]), ("Pay -5", [-5], [5]),
+        ("id 9007199254740993", [9007199254740993], [9007199254740992]),
+        ("id 12", [12.0], [10**5000]),
+    ):  # fmt: skip
+        for v in right:
+            assert Corpus([text]).contains(v), (text, v)
+        for v in wrong:
+            assert not Corpus([text]).contains(v), (text, v)
+    for sent, value in (("900,50", 90050), ("1500", "1,500"), ("1,500", 1500), ("1500", 1500.0)):
+        assert not Trusted([(f"about {value}", 1)], [sent]).contains(value), (sent, value)
+
+
 def test_provenance_rules():
     user, trusted = Corpus(["mail bob@x.com"]), Trusted([("Ann: ann@x.com", 0)])
     strict = load_rules(when_tainted={"require_provenance": {"to": "user"}})

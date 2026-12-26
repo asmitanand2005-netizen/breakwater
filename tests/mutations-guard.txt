@@ -35,7 +35,7 @@ src/breakwater/guard/guard.py|"tool": tool, "args"|"args"|tests/test_guard.py -k
 src/breakwater/guard/guard.py|or rules.when_tainted.otherwise == "ask_user":|or True:|tests/test_guard.py -k deny_leaves
 src/breakwater/guard/rules.py|for x in \(k, \*leaves\(v\)\)|for x in leaves(v)|tests/test_guard.py -k "argument_rules or provenance"
 src/breakwater/guard/rules.py|in self._sent\[:before\]|in self._sent|tests/test_guard.py -k vouch
-src/breakwater/guard/rules.py|            _number\(value\) in self._numbers\n            or|           |tests/test_guard.py -k vouch
+src/breakwater/guard/rules.py|            _number\(str\(value\).replace\(",", ""\)\) in self._numbers\n            or|           |tests/test_guard.py -k vouch
 src/breakwater/guard/rules.py|or \(len\(squeezed\) >= 6 and squeezed in self._all_squeezed\)||tests/test_guard.py -k vouch
 src/breakwater/guard/rules.py|unquote\(_unescape_once\(text, keep_letters\)\)|_unescape_once(text, keep_letters)|tests/test_guard.py -k vouch
 src/breakwater/guard/session.py|p.expire\(f"\{key\}:\{part\}", TTL_SECONDS\)|pass|tests/test_guard.py -k extends_all
@@ -80,3 +80,7 @@ src/breakwater/guard/rules.py|\(\?!s\\b\)||tests/test_guard.py -k as_a_whole
 src/breakwater/guard/rules.py|or \(core is not None and core.search\(self._text\) is not None\)||tests/test_guard.py -k vouch
 src/breakwater/guard/rules.py|text\[max\(0, start - 1\) : start\] \+ ||tests/test_guard.py -k as_a_whole
 src/breakwater/guard/session.py|, ensure_ascii=False||tests/test_guard.py -k limited_number
+src/breakwater/guard/rules.py|in self._sure_numbers|in self._numbers|tests/test_guard.py -k which_numbers
+src/breakwater/guard/rules.py|\(\?!\\w.,\\d\)"|(?!\\w)"|tests/test_guard.py -k which_numbers
+src/breakwater/guard/rules.py|\(\?<!\\d,\)||tests/test_guard.py -k which_numbers
+src/breakwater/guard/rules.py|if isinstance\(value, int\) and abs\(value\) >= 2\*\*53:|if False:|tests/test_guard.py -k which_numbers
