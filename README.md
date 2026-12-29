@@ -55,7 +55,19 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
 - A provider and model that fail 10 of the last 20 calls are skipped for 30 seconds, then probed with 3 requests.
 - That holds under steady load. In a sudden burst many requests reach the failing provider before its breaker can
   open, and the retry limit then refuses to double the load, so some of them fail. Failures that take longer to arrive cost
-  more, because more requests are under way before the breaker opens.
+  more, because more requests are under way before the breaker opens. Measured on one laptop with 4 workers and one of two mock
+  providers switched to answering 500, 5 repeats each ([protocol](eval/failover/PROTOCOL.md), [result](eval/failover/results/20261229-100647-0d42af3b.json),
+  `make failover`). The rule, set beforehand, was at least 99% in every repeat:
+
+  | Failing provider answers 500 | Load | Requests that succeeded | Lowest to highest repeat | 99% rule |
+  | --- | --- | --- | --- | --- |
+  | after 200 ms | 200 a second for 60 s | 99.91% of 60,000 | 99.89% to 99.94% | met |
+  | after 200 ms | 400 a second for 60 s | 99.87% of 120,000 | 99.80% to 99.93% | met |
+  | after 200 ms | 400 at the same instant | **35.30% of 2,000** | 25.00% to 51.25% | **not met** |
+  | after 5 s | 50 a second for 60 s | **93.56% of 15,000** | 93.50% to 93.66% | **not met** |
+
+  The rates over 60 s depend on that window: under steady load every loss fell into the first second, and with failures after 5 s
+  only 61.52% of the requests of the first 10 seconds succeeded.
 - A provider that hangs costs each streaming caller up to `first_byte_timeout` (30 s by default), counted from the request
   to the first real event. Without streaming nothing arrives before the whole answer, so the limit there is `answer_timeout`
   (120 s): raise it if you expect longer answers. `idle_timeout` (30 s) limits the

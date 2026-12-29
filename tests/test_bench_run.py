@@ -6,7 +6,10 @@ import numpy as np
 from bench.run import (
     Load,
     failed_run,
+    generator_use,
+    generators_short,
     k6_result,
+    parse_cgroup,
     quantiles,
     spread,
     summarise,
@@ -75,6 +78,32 @@ def test_missing_and_crashed_repeats_count_against_the_target():
 def test_one_busy_core_is_noticed():
     cpu = {"cpu": 0.02, "cpu0": 0.1, "cpu8": 0.01, "cpu9": 0.55}
     assert too_busy(cpu) == {"cpu9": 0.55}
+
+
+CGROUP = """usage_usec {used}
+user_usec 1
+some avg10=0.00 avg60=0.00 avg300=0.00 total={waited}
+full avg10=0.00 avg60=0.00 avg300=0.00 total=999999999"""
+
+
+def test_generator_use_counts_any_waiting_task():
+    a = parse_cgroup(CGROUP.format(used=1_000_000, waited=500_000))
+    b = parse_cgroup(CGROUP.format(used=6_000_000, waited=1_500_000))
+    assert generator_use(a, b, 10) == {"cpus_used": 0.5, "waiting": 0.1}
+
+
+def generators(cpu3=0.3, k6=0.0, ttft=0.0, lag=1.3):
+    return {
+        "cpu_during": {"cpu2": 0.3, "cpu3": cpu3, "cpu4": 0.99},
+        "generators": {"k6": {"waiting": k6}, "ttft": {"waiting": ttft}},
+        "stream": {"client_start_lag_p99_ms": lag},
+    }
+
+
+def test_a_load_generator_short_of_cpu_is_noticed():
+    assert generators_short(generators()) == []  # a busy gateway core is not their problem
+    for short in ({"cpu3": 0.71}, {"k6": 0.06}, {"ttft": 0.06}, {"lag": 5.1}):
+        assert len(generators_short(generators(**short))) == 1, short
 
 
 def test_too_few_samples_are_marked():

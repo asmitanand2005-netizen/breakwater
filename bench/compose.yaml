@@ -1,16 +1,17 @@
-# One physical core per role (i7-10750H: cpus 2n and 2n+1 are the two threads of core n).
-#   core 0  OS, dockerd, postgres, jaeger     core 1  k6
-#   cores 2-3 the gateway under test (4 vCPU) core 4  mock provider     core 5  TTFT client
+# Physical cores per role, DECISIONS.md D17 (i7-10750H: cpus 2n and 2n+1 are the two threads of core n).
+#   core 0  OS, dockerd, postgres, jaeger     core 1  both load generators: k6 and the TTFT client
+#   cores 2-4 the gateway under test          core 5  mock provider
+# bench/run.py calls a run invalid if either load generator was short of CPU.
 name: breakwater-bench
 
 x-bench: &bench
   build: {context: .., dockerfile: Dockerfile}
   image: breakwater:bench
 
-# Same slice of the machine for every gateway: 2 physical cores, 4 threads, 4 workers.
+# Same slice of the machine for every gateway: 3 physical cores, 6 threads, 4 workers.
 x-gateway: &gateway
-  cpuset: "4-7"
-  cpus: 4
+  cpuset: "4-9"
+  cpus: 6
   mem_limit: 16g  # LiteLLM asks for 4 GiB per worker; Breakwater gets the same
   ulimits: {nofile: 65536}
 
@@ -122,7 +123,7 @@ services:
   mock:
     <<: *bench
     command: python -m bench.mock_provider.server --workers 2
-    cpuset: "8-9"
+    cpuset: "10-11"
     ulimits: {nofile: 65536}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:9000/health')"]
@@ -133,7 +134,7 @@ services:
   ttft:
     <<: *bench
     profiles: [tools]
-    cpuset: "10-11"
+    cpuset: "2-3"  # shared with k6
     user: "${UID_GID:-1000:1000}"
     volumes: ["./out:/out"]
     ulimits: {nofile: 65536}
@@ -141,7 +142,7 @@ services:
   k6:
     image: grafana/k6:2.4.0@sha256:3d8e5c7f1d53ec59408c2ffbd9943602a0985ffcbd4a2430ec00f3ffca89796e
     profiles: [tools]
-    cpuset: "2-3"
+    cpuset: "2-3"  # shared with the TTFT client
     user: "${UID_GID:-1000:1000}"
     environment: {GOMAXPROCS: "2"}
     volumes: ["./k6:/k6:ro", "./out:/out"]

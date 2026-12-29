@@ -161,3 +161,16 @@ From the second stage 3 review (2026-12-25). Decided by the author, put to the n
 - **Errors of a tool server are checked like results**, since the model reads them all the same. They never vouch for a value.
 - **Results are redacted, arguments are not:** a tool needs the real values. The audit log gets redacted arguments.
 - **Taint is set before the untrusted call is made**, so no failure afterwards can lose it.
+
+## D17. Owner's decisions of 2026-12-29
+- **Stage 4 layout** (fills in D9): gateway cores 2 to 4 (6 threads, still 4 workers), mock core 5, k6 and the TTFT client together on core 1, OS,
+  PostgreSQL and Jaeger on core 0. It is in `bench/compose.yaml`.
+- **Check that neither load generator runs short of CPU**, in `bench/run.py`. A run is invalid if either thread of core 1 is over 70% busy
+  on average, if a generator's tasks waited for a CPU more than 5% of the time (the kernel's pressure figure for its container), or if the TTFT client
+  started requests more than 5 ms late at p99. The reason says that it tells nothing about the system under test.
+  - **Evidence that sharing should fit:** at 800 requests/s, direct to the mock, k6 used about 21% of both threads of its core and the TTFT client
+    about 20% of its own (`bench/results/exploratory/20261225-153409-13d742c8-harness-ceiling.json`).
+  - **Not known:** the three limits are the author's guesses. No load has run on this layout, because stage 4 has not started. Its first step
+    should be a run against the mock alone, and the limits must be settled there, before either gateway is measured.
+- **Failover under load** was allowed before stage 4, for success rates only: `eval/failover/PROTOCOL.md`.
+- **Circuit breaker for agents:** decided after stage 4.

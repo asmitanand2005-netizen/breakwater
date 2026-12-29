@@ -32,7 +32,12 @@ MAX_ERROR_RATE = 0.001
 # Per CPU, not averaged: one busy sibling thread on the mock's core moves p99 by several ms.
 MAX_BACKGROUND_CPU = {"cpu0": 0.15, "cpu1": 0.15}  # the OS core
 MAX_BACKGROUND_CPU_ELSEWHERE = 0.06
-GATEWAY_CPUS = ("cpu4", "cpu5", "cpu6", "cpu7")
+GATEWAY_CPUS = ("cpu4", "cpu5", "cpu6", "cpu7", "cpu8", "cpu9")
+# Both load generators share core 1. Short of CPU, they would send late and blame the gateway for it.
+GENERATOR_CPUS = ("cpu2", "cpu3")
+MAX_GENERATOR_CPU = 0.70  # of either thread, on average
+MAX_GENERATOR_WAIT = 0.05  # share of the time in which a generator was ready to run but had no CPU
+MAX_START_LAG_P99_MS = 5.0  # of the TTFT client; 1.3 to 1.6 when it had a core to itself
 MIN_SAMPLES_FOR_P99 = 10_000
 
 
@@ -172,22 +177,26 @@ def measure(target: targets.Target, load: Load, evidence: bool = True) -> dict[s
         regular = round(load.rate * (1 - STREAM_SHARE))
         times = ["-e", f"WARMUP_S={load.warmup}", "-e", f"DURATION_S={load.duration}"]
         k6 = [
-            *COMPOSE, "run", "--rm", "-T", "-e", f"RATE={regular}", *times, "-e", f"BASE_URL={target.url}",
+            *COMPOSE, "run", "--rm", "-T", "--name", container("k6"),
+            "-e", f"RATE={regular}", *times, "-e", f"BASE_URL={target.url}",
             "-e", f"API_KEY={key}", "-e", f"MODEL={target.model}", "-e", "OUT=/out/k6.json",
             "k6", "run", "--quiet", "/k6/chat.js",
         ]  # fmt: skip
         ttft = [
-            *COMPOSE, "run", "--rm", "-T", "ttft", "python", "-m", "bench.ttft_client",
+            *COMPOSE, "run", "--rm", "-T", "--name", container("ttft"),
+            "ttft", "python", "-m", "bench.ttft_client",
             "--base-url", target.url, "--api-key", key, "--model", target.model,
             "--rate", str(load.rate - regular), "--warmup", str(load.warmup),
             "--duration", str(load.duration), "--out", "/out/ttft.json",
         ]  # fmt: skip
         procs = [subprocess.Popen(c, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for c in (k6, ttft)]
         time.sleep(load.warmup + 2)
+        began, first = time.monotonic(), {g: generator_time(g) for g in GENERATORS}
         used = container_cpu_s(target)
         seconds = max(1, load.duration - 4)
         cpu = sample_cpu(seconds)
         cpu_ms = (container_cpu_s(target) - used) * 1000 / (load.rate * seconds)
+        elapsed, last = time.monotonic() - began, {g: generator_time(g) for g in GENERATORS}
         errs = [p.communicate()[1].decode()[-1500:] for p in procs]
         for p, e in zip(procs, errs, strict=True):
             if p.returncode:
@@ -198,6 +207,7 @@ def measure(target: targets.Target, load: Load, evidence: bool = True) -> dict[s
             "regular": k6_result(k6_out, load),
             "stream": ttft_result(ttft_out),
             "extra": extra,
+            "generators": {g: generator_use(first[g], last[g], elapsed) for g in GENERATORS},
         }
     finally:
         sh([*COMPOSE, "down", "-v", "--remove-orphans"])
@@ -206,6 +216,9 @@ def measure(target: targets.Target, load: Load, evidence: bool = True) -> dict[s
     run |= {"machine_speed": machine, "gateway_cpu_ms_per_request": round(cpu_ms, 2)}
     run |= {"cpu_during": cpu, "background_cpu_before": background, "background_cpu_after": after}
     run["valid"], run["why_invalid"] = validity(run)
+    if short := generators_short(run):
+        run["valid"] = False
+        run["why_invalid"].append(f"load generators short of CPU, says nothing about the target: {short}")
     # Load that started mid-run shows up afterwards, or on cores this target should leave alone.
     noise = too_busy(after)
     if not target.services:
@@ -219,6 +232,45 @@ def measure(target: targets.Target, load: Load, evidence: bool = True) -> dict[s
 def failed_run(error: Exception) -> dict[str, Any]:
     """A run that broke is a recorded invalid run, not a gap."""
     return {"valid": False, "why_invalid": [f"{type(error).__name__}: {error}"[:1500]]}
+
+
+GENERATORS = ("k6", "ttft")
+
+
+def container(generator: str) -> str:
+    return f"breakwater-bench-{generator}-load"
+
+
+def generator_time(generator: str) -> tuple[float, float]:
+    """Seconds a load generator's container has used the CPU, and has waited for one, so far."""
+    files = [f"/sys/fs/cgroup/cpu.{x}" for x in ("stat", "pressure")]
+    return parse_cgroup(sh(["docker", "exec", container(generator), "cat", *files]))
+
+
+def parse_cgroup(text: str) -> tuple[float, float]:
+    """cpu.stat, then cpu.pressure. Its "some" line counts the time in which at least one task had to wait."""
+    used = int(text.split("usage_usec ")[1].split()[0])
+    some = next(x for x in text.splitlines() if x.startswith("some "))
+    return used / 1e6, int(some.split("total=")[1]) / 1e6
+
+
+def generator_use(a: tuple[float, float], b: tuple[float, float], seconds: float) -> dict[str, float]:
+    return {"cpus_used": round((b[0] - a[0]) / seconds, 3), "waiting": round((b[1] - a[1]) / seconds, 4)}
+
+
+def generators_short(run: dict[str, Any]) -> list[str]:
+    """Reasons to think that k6 or the TTFT client did not get the CPU it needed."""
+    why = [
+        f"{c} {run['cpu_during'][c]:.0%} busy" for c in GENERATOR_CPUS
+        if run["cpu_during"][c] > MAX_GENERATOR_CPU
+    ]  # fmt: skip
+    why += [
+        f"{g} waited {u['waiting']:.1%} of the time" for g, u in run["generators"].items()
+        if u["waiting"] > MAX_GENERATOR_WAIT
+    ]  # fmt: skip
+    if (lag := run["stream"]["client_start_lag_p99_ms"]) > MAX_START_LAG_P99_MS:
+        why.append(f"ttft client started requests {lag:.1f} ms late at p99")
+    return why
 
 
 def container_cpu_s(target: targets.Target) -> float:

@@ -1,8 +1,11 @@
 name: ci
-on: [push]
+on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -10,5 +13,9 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check && uv run ruff format --check
       - run: uv run mypy
+      # PostgreSQL, Redis and Jaeger, the same containers as on a laptop
+      - run: docker compose -f tests/compose.yaml up -d --wait
       - run: mkdir -p .tools && scripts/detector_model.sh
       - run: uv run pytest -q
+      - if: failure()
+        run: docker compose -f tests/compose.yaml logs --tail 50

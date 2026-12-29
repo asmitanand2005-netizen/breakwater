@@ -64,5 +64,27 @@ others lost none. Scenarios and rules were written before it and not changed aft
 ## Run
 
     make failover
+    python -m eval.failover.run --report eval/failover/results/FILE.json   # the table of a saved run
 
 Results are in `results/`, one file per run, written after every repeat.
+
+---
+
+# After the run (added afterwards; everything above was pushed before it, in `0d42af3`, except the `--report` line)
+
+One full run, 2026-12-29, [result](results/20261229-100647-0d42af3b.json). All 25 repeats were valid and nothing was rerun.
+
+| Scenario | Succeeded | Rate | Lowest to highest repeat | First 10 s | Valid | Needed | |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| control | 120,000 of 120,000 | 100.00% | 100.00% to 100.00% | 100.00% | 5/5 | 99.90% | pass |
+| steady-200 | 59,951 of 60,000 | 99.91% | 99.89% to 99.94% | 99.51% | 5/5 | 99.00% | pass |
+| steady-400 | 119,854 of 120,000 | 99.87% | 99.80% to 99.93% | 99.27% | 5/5 | 99.00% | pass |
+| burst-400 | 706 of 2,000 | 35.30% | 25.00% to 51.25% | 35.30% | 5/5 | 99.00% | **FAIL** |
+| slow-50 | 14,034 of 15,000 | 93.56% | 93.50% to 93.66% | 61.52% | 5/5 | 99.00% | **FAIL** |
+
+- The smoke test was run twice before the full run, the second time after formatting changes to the script.
+- Nearly all failures are `502 upstream_error`: the retry limit refused a second try. Five requests of `slow-50` ended with a
+  closed connection instead (`ServerDisconnectedError`, `ClientOSError`). They count as failures. The likely cause is a connection
+  that the server closed while idle and the client reused at the same moment. This was not looked into.
+- In `burst-400` at most 100 requests can be retried (4 workers with a reserve of 25), so 25% is what one gets when all 400 reach the failing
+  provider. In some repeats a part of them arrived after a breaker had opened.
