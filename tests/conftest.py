@@ -21,9 +21,13 @@ PG = "postgresql://test:test@127.0.0.1:55432"
 
 
 def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    """Below 32768, where the kernel starts to take ports for outgoing connections. From up there another
+    test's connection could take the port before our server binds it, and that ended a whole worker."""
+    while True:
+        port = 10_000 + secrets.randbelow(20_000)
+        with socket.socket() as s, contextlib.suppress(OSError):
+            s.bind(("127.0.0.1", port))
+            return port
 
 
 @pytest.fixture

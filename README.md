@@ -269,6 +269,7 @@ The rules and the detector's threshold were frozen before the test data was open
 ```bash
 ./scripts/bootstrap.sh && source env.sh
 make check          # lint, types, tests (starts PostgreSQL, Redis and Jaeger in Docker)
+make push           # the same checks, then git push, only if they pass and everything is committed
 make proto          # regenerate the gRPC code
 scripts/mutate.sh < tests/mutations-gateway.txt   # break the code on purpose, expect tests to fail
 ```

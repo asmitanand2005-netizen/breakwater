@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 UV := source ./env.sh && uv
-.PHONY: detector eval-injection failover proto services services-down setup check lint types test bench-smoke bench-direct
+.PHONY: push detector eval-injection failover proto services services-down setup check lint types test bench-smoke bench-direct
 
 setup:            ## install the locked environment into the repo
 	$(UV) sync
@@ -25,10 +25,17 @@ services-down:
 detector:         ## the injection classifier, 270 MB once
 	@scripts/detector_model.sh
 
-test: services detector
-	$(UV) run pytest -q
+test: services detector  ## the tests with a time limit run last and alone: next to six workers they miss it
+	$(UV) run pytest -q -m "not timing"
+	$(UV) run pytest -q -n 0 -m timing
 
 check: ; $(MAKE) -j3 lint types test
+
+push:             ## the only way to push: commit first, and nothing goes out unless the checks pass
+	@test -z "$$(git status --porcelain)" || { echo "commit first: what is pushed must be what was tested"; exit 1; }
+	$(MAKE) check
+	@test -z "$$(git status --porcelain)" || { echo "the files changed during the checks: not pushed"; exit 1; }
+	git push
 
 bench-smoke:      ## 20 s sanity run, not a result
 	$(UV) run python -m bench.run --targets direct --rates 200 --repeats 1 --warmup 5 --duration 15 --name smoke

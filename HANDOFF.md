@@ -91,6 +91,12 @@ Later:
 
 All reviewers were separate Claude agents with a fresh context, not people.
 
+**A push with failing tests:** on 2026-12-29 the author pushed `4af7e28` to `stage-7-evidence` although `make check` had just failed (411 passed, 13 errors).
+The push did not wait for the result. The first error was a port already in use: the tests took ports from the range that the kernel also uses for outgoing
+connections. They now take lower ones. A later run failed on a speed test (4.08 s of CPU time, limit 4 s) next to six workers, so `make check` runs those
+alone, with the same limits. `make push` now pushes only after the checks pass. `main` was not affected.
+[Runs](docs/verification/stage7-checks.txt).
+
 **Correction:** until late on 2026-12-25 `scripts/mutate.sh` also counted a test that could not start as "caught". The results merged with stages 3 and 5 contain
 two such lines ("no tests ran"), which proved nothing. The script was repaired, the weak tests strengthened, and the files linked above are
 from the repaired script.
