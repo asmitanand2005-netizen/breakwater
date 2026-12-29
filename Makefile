@@ -31,10 +31,12 @@ test: services detector  ## the tests with a time limit run last and alone: next
 
 check: ; $(MAKE) -j3 lint types test
 
-push:             ## the only way to push: commit first, and nothing goes out unless the checks pass
+push: SHA := $(shell git rev-parse HEAD)
+push:             ## use this, not git push: commit first, and nothing goes out unless the checks pass
 	@test -z "$$(git status --porcelain)" || { echo "commit first: what is pushed must be what was tested"; exit 1; }
 	$(MAKE) check
 	@test -z "$$(git status --porcelain)" || { echo "the files changed during the checks: not pushed"; exit 1; }
+	@test "$$(git rev-parse HEAD)" = "$(SHA)" || { echo "HEAD moved during the checks: not pushed"; exit 1; }
 	git push
 
 bench-smoke:      ## 20 s sanity run, not a result

@@ -81,7 +81,11 @@ Merged into `main` before the review rules in `CLAUDE.md` existed (2026-12-25):
 Later:
 
 - **Stage 7 (2026-12-29):** a reviewer checked the branch, repeated the failover run and the five-server check, and found four things to fix.
-  A second one checked those fixes and asked for four more, in documents and tests. The same reviewer, not a fresh one, checked these last ones.
+  A second one checked those fixes and asked for four more, in documents and tests. A third one, also fresh, checked those, the test
+  ports and `make push`, and asked for two more. One was that a commit made during the checks went out untested. That fix is the reviewer's own proposal, and
+  the author repeated the attack against it, but **nobody has reviewed the last commit**, which holds it and this text.
+  Left open: two test servers can still draw the same port (a false failure in about 1.3% of full runs, by the reviewer's estimate), and `make -i push` or a plain
+  `git push` gets around the checks.
   The three CPU limits for the load generators are still guesses. In the failover script the scoring is lenient about a wrong finish reason or text after
   `[DONE]`; it was left as it was in both runs. The cause of a few closed connections in the slow-failure scenario is unknown.
 - **Stage 5:** decisions D11 and D12 were not put to a reviewer before they were built. Reviewers have seen the code since.
@@ -92,7 +96,7 @@ Later:
 All reviewers were separate Claude agents with a fresh context, not people.
 
 **A push with failing tests:** on 2026-12-29 the author pushed `4af7e28` to `stage-7-evidence` although `make check` had just failed (411 passed, 13 errors).
-The push did not wait for the result. The first error was a port already in use: the tests took ports from the range that the kernel also uses for outgoing
+The failed result was already there, but the command went on to commit and push without looking at it. The first error was a port already in use: the tests took ports from the range that the kernel also uses for outgoing
 connections. They now take lower ones. A later run failed on a speed test (4.08 s of CPU time, limit 4 s) next to six workers, so `make check` runs those
 alone, with the same limits. `make push` now pushes only after the checks pass. `main` was not affected.
 [Runs](docs/verification/stage7-checks.txt).
