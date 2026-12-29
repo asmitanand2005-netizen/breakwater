@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 UV := source ./env.sh && uv
-.PHONY: detector eval-injection proto services services-down setup check lint types test bench-smoke bench-direct
+.PHONY: detector eval-injection failover proto services services-down setup check lint types test bench-smoke bench-direct
 
 setup:            ## install the locked environment into the repo
 	$(UV) sync
@@ -47,3 +47,6 @@ INJECTION := eval/injection
 eval-injection: services detector  ## replay the frozen sessions through the gateway and print the tables
 	$(UV) run python -m eval.injection.replay $(INJECTION)/held_out/sessions.jsonl.gz results/injection
 	$(UV) run python -m eval.injection.report results/injection $(addprefix $(INJECTION)/held_out/,sessions.jsonl.gz agentdojo.json retail.json)
+
+failover: services  ## success rates while a provider fails, about 30 min; rules: eval/failover/PROTOCOL.md
+	$(UV) run python -m eval.failover.run

@@ -57,6 +57,15 @@ async def test_error_faults(mock_url, http, code):
     assert r.headers.get("Retry-After") == ("1" if code == 429 else None)
 
 
+async def test_an_error_can_take_its_time(mock_url, http):
+    await http.post(
+        f"{mock_url}/_mock/scenario", json={"provider": "a", "fault": "500", "error_delay_ms": 300}
+    )
+    t = time.perf_counter()
+    assert (await post(http, mock_url, body())).status == 500
+    assert time.perf_counter() - t >= 0.3
+
+
 async def test_hang(mock_url, http):
     with pytest.raises(TimeoutError):
         await asyncio.wait_for(post(http, mock_url, body("mock-hang")), 0.5)
