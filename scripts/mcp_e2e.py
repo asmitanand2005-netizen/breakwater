@@ -116,7 +116,19 @@ async def raw(access: str, name: str) -> tuple[int, str]:
         return r.status, r.headers.get("WWW-Authenticate", "")
 
 
+async def answering(url: str, seconds: float) -> None:
+    async with aiohttp.ClientSession() as http, asyncio.timeout(seconds):
+        while True:
+            with contextlib.suppress(aiohttp.ClientError):
+                async with http.get(url) as r:
+                    if r.status < 500:
+                        return
+            await asyncio.sleep(0.2)
+
+
 async def main() -> None:
+    # `docker compose up --wait` does not wait for Keycloak: its image has nothing to check its health with.
+    await answering(f"{KEYCLOAK}/realms/master", 180)
     name = f"e2e_{secrets.token_hex(4)}"
     admin = await asyncpg.connect(f"{PG}/test")
     await admin.execute(f"CREATE DATABASE {name}")
@@ -164,12 +176,7 @@ async def main() -> None:
 
 
 async def run(files: Path, secret: str, scopes: list[str]) -> None:
-    async with aiohttp.ClientSession() as http, asyncio.timeout(60):
-        while True:
-            with contextlib.suppress(aiohttp.ClientError):
-                async with http.get(f"http://127.0.0.1:{PORT}/health"):
-                    break
-            await asyncio.sleep(0.2)
+    await answering(f"http://127.0.0.1:{PORT}/health", 60)
     access = await token(secret, scopes)
     claims = json.loads(base64.urlsafe_b64decode(access.split(".")[1] + "=="))
     check("Keycloak's token names this gateway and tenant", claims["tenant"] == "acme", str(claims["aud"]))
