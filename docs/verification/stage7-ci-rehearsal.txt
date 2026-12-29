@@ -1,0 +1,30 @@
+The steps of the CI file (deploy/ci/github-actions.yml), run by hand on 2026-12-29 in a fresh clone from GitHub, with an empty home folder and
+limited to 4 CPUs (taskset -c 0-3) like a GitHub runner. This is a rehearsal: it does not show that the file works on GitHub.
+
+With plain `pytest -q` (6 workers), commit 14b9880: 2 failed, 416 passed. Both ran out of time:
+  tests/test_guard.py::test_many_values_are_quick_or_refused, tests/test_mcp.py::test_private_lists_are_not_shared_between_users
+With 2 workers and the tests marked "timing" alone, three times: 1 failed (tests/test_pii.py::test_long_input_is_quick, which was not
+marked yet, although it measures CPU time), then passed, then passed. It is marked now. No limit was changed.
+With the final steps, three times, commit 38c5b8f:
+
+rehearsal 1
+All checks passed!
+97 files already formatted
+Success: no issues found in 59 source files
+detector ready: /tmp/claude-1000/-home-dellwww-breakwater/84b69f84-23ad-4287-93c9-53f918998daa/scratchpad/ci/.tools/detector
+403 passed in 240.05s (0:04:00)
+15 passed, 403 deselected in 6.27s
+rehearsal 2
+All checks passed!
+97 files already formatted
+Success: no issues found in 59 source files
+detector ready: /tmp/claude-1000/-home-dellwww-breakwater/84b69f84-23ad-4287-93c9-53f918998daa/scratchpad/ci/.tools/detector
+403 passed in 227.22s (0:03:47)
+15 passed, 403 deselected in 5.67s
+rehearsal 3
+All checks passed!
+97 files already formatted
+Success: no issues found in 59 source files
+detector ready: /tmp/claude-1000/-home-dellwww-breakwater/84b69f84-23ad-4287-93c9-53f918998daa/scratchpad/ci/.tools/detector
+403 passed in 235.07s (0:03:55)
+15 passed, 403 deselected in 6.69s

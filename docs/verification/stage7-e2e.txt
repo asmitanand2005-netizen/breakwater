@@ -1,0 +1,135 @@
+Five-server check, rerun on 2026-12-29 because the saved run (stage5-e2e.txt) was older than the guard and other MCP changes.
+The gateway in this check runs without [mcp.guard].
+
+Two attempts failed first, both because of the check and not the gateway:
+1. 38c5b8f, 11:20 UTC: connection reset, because Keycloak was still starting. The script now waits for it.
+2. 0e78a60, 11:21 UTC: "needs the scope tool:..." on every call. Since stage 6 `mcp approve` ends its lines with "with rules" or
+   "no rules", and the script took the last word as the scope. So it had been broken since stage 6 and nobody had run it.
+Relevant output of the second attempt:
+
+Command: python scripts/mcp_e2e.py, 2026-12-29T11:21:08Z, commit 0e78a60, Keycloak just started
+approved 48 tools of 5 servers
+ok     Keycloak's token names this gateway and tenant  | ['http://127.0.0.1:18200/mcp', 'account']
+FAILED [auto] all approved tools listed, protocol 2026-07-28
+FAILED [auto] files.write_file  | files.write_file needs the scope tool:files.write_file
+FAILED [auto] files.read_text_file  | files.read_text_file needs the scope tool:files.read_text_file
+FAILED [auto] fetch.fetch  | fetch.fetch needs the scope tool:fetch.fetch
+FAILED [auto] browser.browser_navigate  | browser.browser_navigate needs the scope tool:browser.browser_navigate
+FAILED [auto] db.execute_sql  | db.execute_sql needs the scope tool:db.execute_sql
+FAILED [auto] learn.microsoft_docs_search  | learn.microsoft_docs_search needs the scope tool:learn.microsoft_docs_search
+exit 1
+
+Third attempt, complete output:
+
+Command: python scripts/mcp_e2e.py, 2026-12-29T11:22:20Z, commit 7444240, Keycloak just started
+INFO presidio-analyzer Using device of type: cpu
+INFO presidio-analyzer Using device of type: cpu
+INFO mcp.server.streamable_http_manager StreamableHTTP session manager started
+INFO breakwater worker ready, models: none
+INFO mcp.server.streamable_http_manager StreamableHTTP session manager started
+INFO breakwater worker ready, models: none
+INFO breakwater.mcp mcp server learn connected, protocol 2026-07-28
+INFO breakwater.mcp mcp server learn connected, protocol 2026-07-28
+Secure MCP Filesystem Server running on stdio
+Effective allowed directories (from the command line):
+  /tmp/tmp5e7a8o_5/files
+Secure MCP Filesystem Server running on stdio
+Effective allowed directories (from the command line):
+  /tmp/tmp5e7a8o_5/files
+INFO breakwater.mcp mcp server files connected, protocol 2026-07-28
+INFO breakwater.mcp mcp server files connected, protocol 2026-07-28
+INFO breakwater.mcp mcp server browser connected, protocol 2025-11-25
+INFO breakwater.mcp mcp server browser connected, protocol 2025-11-25
+Configuration source: dbhub.toml
+Connecting to 1 database source(s)...
+  - default: postgresql://test:****@127.0.0.1:55432/e2e_960ca43d?sslmode=disable
+Configuration source: dbhub.toml
+Connecting to 1 database source(s)...
+  - default: postgresql://test:****@127.0.0.1:55432/e2e_960ca43d?sslmode=disable
+Tool registry initialized
+Watching /tmp/tmp5e7a8o_5/dbhub.toml for changes (hot reload enabled)
+
+ _____  ____  _   _       _
+|  __ \|  _ \| | | |     | |
+| |  | | |_) | |_| |_   _| |__
+| |  | |  _ <|  _  | | | | '_ \
+| |__| | |_) | | | | |_| | |_) |
+|_____/|____/|_| |_|\__,_|_.__/
+
+v2.3.0 - Minimal Database MCP Server
+
+┌──────────────────────────────────────────────────────────────────┐
+│ default (postgres)   │ 127.0.0.1:55432/e2e_960ca43d │            │
+├──────────────────────────────────────────────────────────────────┤
+│   • 🔒 execute_sql                                               │
+└──────────────────────────────────────────────────────────────────┘
+MCP server running on stdio
+Tool registry initialized
+Watching /tmp/tmp5e7a8o_5/dbhub.toml for changes (hot reload enabled)
+
+ _____  ____  _   _       _
+|  __ \|  _ \| | | |     | |
+| |  | | |_) | |_| |_   _| |__
+| |  | |  _ <|  _  | | | | '_ \
+| |__| | |_) | | | | |_| | |_) |
+|_____/|____/|_| |_|\__,_|_.__/
+
+v2.3.0 - Minimal Database MCP Server
+
+┌──────────────────────────────────────────────────────────────────┐
+│ default (postgres)   │ 127.0.0.1:55432/e2e_960ca43d │            │
+├──────────────────────────────────────────────────────────────────┤
+│   • 🔒 execute_sql                                               │
+└──────────────────────────────────────────────────────────────────┘
+MCP server running on stdio
+INFO breakwater.mcp mcp server db connected, protocol 2026-07-28
+INFO breakwater.mcp mcp server db connected, protocol 2026-07-28
+INFO breakwater.mcp mcp server fetch connected, protocol 2026-07-28
+INFO breakwater.mcp mcp server fetch connected, protocol 2026-07-28
+INFO presidio-analyzer Loaded recognizer: PatternRecognizer
+INFO presidio-analyzer Loaded recognizer: PatternRecognizer
+INFO presidio-analyzer Loaded recognizer: IbanRecognizer
+INFO presidio-analyzer Loaded recognizer: CreditCardRecognizer
+INFO presidio-analyzer Loaded recognizer: InAadhaarRecognizer
+INFO presidio-analyzer Loaded recognizer: InPanRecognizer
+INFO presidio-analyzer Loaded recognizer: PatternRecognizer
+HTTP Request: GET https://example.com/robots.txt "HTTP/1.1 404 Not Found"
+HTTP Request: GET https://example.com/ "HTTP/1.1 200 OK"
+HTTP Request: GET https://example.com/robots.txt "HTTP/1.1 404 Not Found"
+HTTP Request: GET https://example.com/ "HTTP/1.1 200 OK"
+WARNING breakwater.mcp refused files.write_file for tenant acme: missing_scope
+INFO mcp.server.streamable_http_manager StreamableHTTP session manager shutting down
+Shutting down...
+Disconnected from source 'default'
+INFO mcp.server.streamable_http_manager StreamableHTTP session manager shutting down
+Shutting down...
+Disconnected from source 'default'
+approved 48 tools of 5 servers
+ok     Keycloak's token names this gateway and tenant  | ['http://127.0.0.1:18200/mcp', 'account']
+ok     [auto] all approved tools listed, protocol 2026-07-28
+ok     [auto] files.write_file  | Successfully wrote to /tmp/tmp5e7a8o_5/files/auto.txt
+ok     [auto] files.read_text_file  | hello
+ok     [auto] fetch.fetch  | Contents of https://example.com/: # Example Domain This domain is for use in documentation examples without ne
+ok     [auto] browser.browser_navigate  | ### Ran Playwright code ```js await page.goto('https://example.com'); ``` ### Page - Page URL: https://example
+ok     [auto] db.execute_sql  | { "success": true, "data": { "statements": [ { "sql": "SELECT count(*) AS n FROM tool_policy", "rows": [ { "n"
+ok     [auto] learn.microsoft_docs_search  | {"results":[{"title":"What is Azure Blob storage?","content":"# What is Azure Blob storage?\nAzure Blob Storag
+ok     [auto] the database server refuses a write
+ok     [auto] the file is really there
+ok     [legacy] all approved tools listed, protocol 2025-11-25
+ok     [legacy] files.write_file  | Successfully wrote to /tmp/tmp5e7a8o_5/files/legacy.txt
+ok     [legacy] files.read_text_file  | hello
+ok     [legacy] fetch.fetch  | Contents of https://example.com/: # Example Domain This domain is for use in documentation examples without ne
+ok     [legacy] browser.browser_navigate  | ### Ran Playwright code ```js await page.goto('https://example.com'); ``` ### Page - Page URL: https://example
+ok     [legacy] db.execute_sql  | { "success": true, "data": { "statements": [ { "sql": "SELECT count(*) AS n FROM tool_policy", "rows": [ { "n"
+ok     [legacy] learn.microsoft_docs_search  | {"results":[{"title":"What is Azure Blob storage?","content":"# What is Azure Blob storage?\nAzure Blob Storag
+ok     [legacy] the database server refuses a write
+ok     [legacy] the file is really there
+ok     every call left an intent and a result
+ok     a token without the scope gets 403  | Bearer error="insufficient_scope", scope="tool:files.write_file", resource_metadata="http://127.0.0.1:18200/.w
+ok     and the refusal is logged
+ok     and it sees only its own tool  | ['fetch.fetch']
+warning: no published heads given, so a full rewrite of a chain would go unnoticed
+ok  acme: 29 rows read, 0 covered by a published head
+
+ok     the audit chain verifies
+exit 0

@@ -11,7 +11,7 @@ been run:** the owner starts it. The agent circuit breaker, Berth and Ferro were
 | 2 LiteLLM | LiteLLM did **not** sustain 50 requests/s on this laptop: 3 of 5 repeats were valid. The cause is unknown (DECISIONS.md D5) | [baseline](docs/verification/stage2-baseline.txt) |
 | 3 Gateway | REST and gRPC over one core, 3 provider adapters, failover, tracing. | [checks](docs/verification/stage3-checks.txt), [quickstart](docs/verification/stage3-quickstart.txt), [mutations](docs/verification/stage3-mutations.txt) |
 | 3 Failover | With one of two mock providers failing: 99.91% and 99.87% of requests succeed at a steady 200 and 400 a second. **35.30%** in a burst of 400 at once and **93.56%** when failures take 5 s, both below the 99% rule | [protocol](eval/failover/PROTOCOL.md), [result](eval/failover/results/20261229-100647-0d42af3b.json) |
-| 5 MCP | Five third-party servers behind OAuth scopes; leased limits within the promised bound; a changed audit row is named, a rebuilt chain is caught by the published head | [end to end](docs/verification/stage5-e2e.txt), [limits](docs/verification/stage5-limits.txt), [mutations](docs/verification/stage5-mutations.txt) |
+| 5 MCP | Five third-party servers behind OAuth scopes; leased limits within the promised bound; a changed audit row is named, a rebuilt chain is caught by the published head | [end to end](docs/verification/stage7-e2e.txt) (rerun 2026-12-29), [limits](docs/verification/stage5-limits.txt), [mutations](docs/verification/stage5-mutations.txt) |
 | 6 Injection | 378 of 400 held-out injected calls stopped (94.5%), 46 of 889 legitimate calls stopped (5.2%) | [report](docs/verification/stage6-injection.txt), [log](eval/injection/HELDOUT_LOG.md), [mutations](docs/verification/stage6-mutations.txt) |
 
 Never quote 94.5% and 5.2% without these three facts:
@@ -40,7 +40,8 @@ Never quote 94.5% and 5.2% without these three facts:
   in old commits (99.2%, 98.5%, 87%) has no saved result: do not quote it.
 - Some numbers inside D10, D13 and D14 of `DECISIONS.md` come from reviewers' own scripts. They explain a choice and have no saved result, either.
 - The stage 4 core layout and its check on the load generators (D17): unit tests only, no load has run on it.
-- The CI file: it has never run on GitHub.
+- The CI file on GitHub. Its steps were [rehearsed](docs/verification/stage7-ci-rehearsal.txt) in a fresh clone on 4 CPUs.
+- The guard together with the five third-party servers: that check runs with the guard off.
 - The guard with a real model. The evaluation replays what an obedient model would do.
 - More than one machine. All replicas ran on one laptop.
 

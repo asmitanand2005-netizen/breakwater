@@ -118,7 +118,7 @@ breakwater audit verify --clone ../my-own-clone --key anchor.pub.pem      # name
 
 `scripts/mcp_e2e.py` runs five third-party servers (Filesystem, Fetch, Playwright, DBHub for PostgreSQL, and Microsoft
 Learn as the remote one) through the gateway with tokens from Keycloak. Its output is in
-[docs/verification/stage5-e2e.txt](docs/verification/stage5-e2e.txt). GitHub's server was left out: it needs an account.
+[docs/verification/stage7-e2e.txt](docs/verification/stage7-e2e.txt). GitHub's server was left out: it needs an account.
 
 **What the limits guarantee.** With burst `b`, rate `r`, batch `B` and `n` replicas, at most `b + r·t + n·B` calls are
 admitted in any window of `t` seconds, and a crashed replica loses at most `B`. This holds while Redis keeps its data:
