@@ -1,8 +1,8 @@
 # Status
 
 **Now:** stages 1, 2, 3, 5 and 6 are merged into `main`. Nothing is running. Results and open ends are in [HANDOFF.md](HANDOFF.md).
-**Branch `stage-7-evidence`:** failover test under load, CI definition, stage 4 layout, five-server check rerun. Waiting to be merged; CI is not
-enabled yet (HANDOFF.md, "By hand", 4).
+**Branch `stage-7-evidence`:** failover test under load, CI, stage 4 layout, five-server check rerun. Waiting to be merged, which needs a green
+CI run on its last commit. The first run failed on a real bug (HANDOFF.md).
 **Next:** stage 4, started by the owner.
 
 ## Stage 4 is skipped for now (owner, 2026-12-25)

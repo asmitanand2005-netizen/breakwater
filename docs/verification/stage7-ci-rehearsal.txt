@@ -1,4 +1,4 @@
-The steps of the CI file (deploy/ci/github-actions.yml), run by hand on 2026-12-29 in a fresh clone from GitHub, with an empty home folder and
+The steps of the CI file (deploy/ci/github-actions.yml, since then moved to .github/workflows/ci.yml), run by hand on 2026-12-29 in a fresh clone from GitHub, with an empty home folder and
 limited to 4 CPUs (taskset -c 0-3) like a GitHub runner. This is a rehearsal: it does not show that the file works on GitHub.
 
 With plain `pytest -q` (6 workers), commit 14b9880: 2 failed, 416 passed. Both ran out of time:

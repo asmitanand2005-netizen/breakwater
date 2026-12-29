@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
 
+from breakwater import cli
 from breakwater.audit.verify import verify
 from breakwater.authz.policy import Policy, approve
 from breakwater.mcp.registry import tool_hash
@@ -516,6 +517,27 @@ async def test_what_cannot_be_logged_is_not_accepted(env, bad):
     assert env.count("calls") == 0
     status, _, text = await env.post(call("toy.add", {"a": "x" * (2 << 20)}), **named("toy.add"))
     assert status == 413 and "2097152" in text
+
+
+@pytest.mark.parametrize(
+    "words",
+    ("toy add@1 sub --tenant acme", "toy --tenant acme add@1 sub", "--tenant acme toy add@1 sub",
+     "toy add@1 --tenant acme sub"),
+)  # fmt: skip
+def test_tools_to_approve_may_stand_anywhere(words):
+    a = cli.arguments(["mcp", "approve", *words.split()])
+    assert (a.server, a.tools, a.tenant) == ("toy", ["add@1", "sub"], "acme")
+
+
+@pytest.mark.parametrize(
+    "words",
+    ("mcp approve toy --tenant acme --rulez r.yaml", "mcp approve toy --tenant acme add@1 --all",
+     "mcp tools toy add", "serve now", "audit verify a"),
+)  # fmt: skip
+def test_words_the_command_does_not_know_stop_it(words, capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.arguments(words.split())
+    assert e.value.code == 2 and "unrecognized arguments" in capsys.readouterr().err
 
 
 async def test_approving_needs_the_tool_that_was_looked_at(env, tmp_path, monkeypatch):

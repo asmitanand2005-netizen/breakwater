@@ -40,7 +40,6 @@ Never quote 94.5% and 5.2% without these three facts:
   in old commits (99.2%, 98.5%, 87%) has no saved result: do not quote it.
 - Some numbers inside D10, D13 and D14 of `DECISIONS.md` come from reviewers' own scripts. They explain a choice and have no saved result, either.
 - The stage 4 core layout and its check on the load generators (D17): unit tests only, no load has run on it.
-- The CI file on GitHub. Its steps were [rehearsed](docs/verification/stage7-ci-rehearsal.txt) in a fresh clone on 4 CPUs.
 - The guard together with the five third-party servers: that check runs with the guard off.
 - The guard with a real model. The evaluation replays what an obedient model would do.
 - More than one machine. All replicas ran on one laptop.
@@ -82,10 +81,14 @@ Later:
 
 - **Stage 7 (2026-12-29):** a reviewer checked the branch, repeated the failover run and the five-server check, and found four things to fix.
   A second one checked those fixes and asked for four more, in documents and tests. A third one, also fresh, checked those, the test
-  ports and `make push`, and asked for two more. One was that a commit made during the checks went out untested. That fix is the reviewer's own proposal, and
-  the author repeated the attack against it, but **nobody has reviewed the last commit**, which holds it and this text.
-  Left open: two test servers can still draw the same port (a false failure in about 1.3% of full runs, by the reviewer's estimate), and `make -i push` or a plain
-  `git push` gets around the checks.
+  ports and `make push`, and asked for two more: a commit made during the checks went out untested, and this file said things about the reviews that
+  were not true. Both were changed in `44b29fc`. A fourth fresh reviewer checked that commit, found the `make push` change sound and asked for two
+  corrections to this text, made since. `00dcf72` is the owner's commit of the CI file, a copy of the one reviewed earlier.
+  Nobody has reviewed the fix for older Python versions yet.
+  Left open in the tests: two test servers can still draw the same port (a false failure in about 1.3% of full runs, by the third reviewer's estimate).
+  Left open in `make push`: `make -i push` or a plain `git push` gets around the checks. It compares the files and the commit only before and after the
+  checks, so a change made and undone in between goes unnoticed: do not touch the files while it runs. A commit made just before its `git push` could
+  still slip through.
   The three CPU limits for the load generators are still guesses. In the failover script the scoring is lenient about a wrong finish reason or text after
   `[DONE]`; it was left as it was in both runs. The cause of a few closed connections in the slow-failure scenario is unknown.
 - **Stage 5:** decisions D11 and D12 were not put to a reviewer before they were built. Reviewers have seen the code since.
@@ -101,6 +104,11 @@ connections. They now take lower ones. A later run failed on a speed test (4.08 
 alone, with the same limits. `make push` now pushes only after the checks pass. `main` was not affected.
 [Runs](docs/verification/stage7-checks.txt).
 
+**A bug that only GitHub's CI found:** its first run (`00dcf72`, 2026-12-29) failed with 1 failed, 408 passed. It ran Python 3.12.3; every run here had used
+3.12.16. With Python before 3.12.7, `breakwater mcp approve toy --tenant acme add@HASH` was refused as "unrecognized arguments". Nothing was approved by
+mistake; the names had to come before `--tenant`. The command now takes them in any place, on all 17 releases from 3.12.0 to 3.12.16. `make check` still
+uses only the newest one, CI the runner's. [Checks](docs/verification/stage7-python-versions.txt).
+
 **Correction:** until late on 2026-12-25 `scripts/mutate.sh` also counted a test that could not start as "caught". The results merged with stages 3 and 5 contain
 two such lines ("no tests ran"), which proved nothing. The script was repaired, the weak tests strengthened, and the files linked above are
 from the repaired script.
@@ -110,12 +118,8 @@ from the repaired script.
 1. Stage 4, under the conditions in [STATUS.md](STATUS.md).
 2. Put provider keys in `.env` (copy `.env.example`) and try each provider once. Then change "not tested live" in the README.
 3. Create a separate public repository for the audit heads and run `breakwater audit publish` against it.
-4. Enable CI. GitHub refused the file on 2026-12-29: this machine's token has no `workflow` scope. Either way works:
-   - **In the browser, no token change:** on GitHub open the branch, "Add file", "Create new file", name it `.github/workflows/ci.yml`, paste
-     `deploy/ci/github-actions.yml`, commit to that branch.
-   - **With the token:** GitHub, Settings, Developer settings, Personal access tokens. Classic token: tick `workflow`. Fine-grained token: Repository
-     permissions, Workflows, "Read and write". Then
-     `mkdir -p .github/workflows && git mv deploy/ci/github-actions.yml .github/workflows/ci.yml`, commit and push.
+4. This machine's GitHub token has no `workflow` scope, so it cannot push changes to `.github/workflows/ci.yml`. Edit that file in the browser, or
+   add the scope (classic token: `workflow`; fine-grained: Workflows, "Read and write").
 5. `sudo apt install make`, if `make` is missing outside `env.sh`.
 6. Optional: delete the abandoned remote branches `stage-3` and `stage-5`. They contain `node_modules`. The work is in `stage-3-gateway` and `stage-5-mcp`.
 

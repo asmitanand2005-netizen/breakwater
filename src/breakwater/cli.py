@@ -146,7 +146,7 @@ async def audit_command(dsn: str, a: argparse.Namespace) -> int:
     return 0 if all(r.ok for r in reports) else 1
 
 
-def main() -> None:
+def arguments(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(prog="breakwater", description=__doc__)
     ap.add_argument("--config", default=os.environ.get("BREAKWATER_CONFIG", "breakwater.toml"))
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -174,7 +174,18 @@ def main() -> None:
     p.add_argument("--forever", action="store_true", help="every five minutes")
     g = audit.add_parser("keygen", help="write PREFIX.pem and PREFIX.pub.pem")
     g.add_argument("prefix")
-    a = ap.parse_args()
+    a, rest = ap.parse_known_args(argv)
+    # In `approve toy --tenant acme NAME`, argparse before Python 3.12.7 fills `tools` with nothing at `toy`
+    # and hands NAME back as unknown. Names are taken from there; a mistyped option still stops the command.
+    if a.cmd == "mcp" and a.mcp == "approve" and not any(x.startswith("-") for x in rest):
+        a.tools = [*a.tools, *rest]
+    elif rest:
+        ap.error(f"unrecognized arguments: {' '.join(rest)}")
+    return a
+
+
+def main() -> None:
+    a = arguments()
     if a.cmd == "audit" and a.audit == "keygen":
         return write_keys(a.prefix)
     if a.cmd == "serve":

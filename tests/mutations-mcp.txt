@@ -66,3 +66,6 @@ src/breakwater/audit/anchor.py|await publish\(pool, key, clone, checked\)|await 
 src/breakwater/audit/anchor.py|"-c", "log.showRoot=true", ||tests/test_audit.py
 src/breakwater/audit/anchor.py|heads = await bounded\(|heads = await (|tests/test_audit.py
 src/breakwater/audit/anchor.py|        p.wait\(\)\n|        p.communicate()\n|tests/test_audit.py
+src/breakwater/cli.py|a.tools = \[\*a.tools, \*rest\]|pass|tests/test_mcp.py -k stand_anywhere
+src/breakwater/cli.py|and not any\(x.startswith\("-"\) for x in rest\)||tests/test_mcp.py -k does_not_know
+src/breakwater/cli.py|elif rest:|elif False:|tests/test_mcp.py -k does_not_know

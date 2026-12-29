@@ -1,0 +1,71 @@
+Breakwater's command line on every Python 3.12 release (pyproject.toml: ==3.12.*), 2026-12-29.
+
+GitHub's first run, 00dcf72, Python 3.12.3: 1 failed, 408 passed
+  tests/test_mcp.py::test_approving_needs_the_tool_that_was_looked_at, 'unrecognized arguments: add@'
+The same test at 00dcf72 on this laptop: failed the same way on 3.12.0 and 3.12.3, passed on 3.12.16.
+
+With the fix, all tests on 4 CPUs, as in the CI file:
+  Python 3.12.3: 418 passed in 220.76s (0:03:40); 15 passed, 418 deselected in 6.67s
+  Python 3.12.0: 418 passed in 229.37s (0:03:49); 15 passed, 418 deselected in 5.92s
+
+Each command in every order of its words (script below). 'before' = a leftover word is an error, as in 00dcf72.
+3.12.0 | approve orders refused before 24/50; other commands refused before 0/19; wrong now 0
+3.12.1 | approve orders refused before 24/50; other commands refused before 0/19; wrong now 0
+3.12.2 | approve orders refused before 24/50; other commands refused before 0/19; wrong now 0
+3.12.3 | approve orders refused before 24/50; other commands refused before 0/19; wrong now 0
+3.12.4 | approve orders refused before 24/50; other commands refused before 0/19; wrong now 0
+3.12.5 | approve orders refused before 24/50; other commands refused before 0/19; wrong now 0
+3.12.6 | approve orders refused before 24/50; other commands refused before 0/19; wrong now 0
+3.12.7 | approve orders refused before 6/50; other commands refused before 0/19; wrong now 0
+3.12.8 | approve orders refused before 6/50; other commands refused before 0/19; wrong now 0
+3.12.9 | approve orders refused before 6/50; other commands refused before 0/19; wrong now 0
+3.12.10 | approve orders refused before 6/50; other commands refused before 0/19; wrong now 0
+3.12.11 | approve orders refused before 6/50; other commands refused before 0/19; wrong now 0
+3.12.12 | approve orders refused before 6/50; other commands refused before 0/19; wrong now 0
+3.12.13 | approve orders refused before 6/50; other commands refused before 0/19; wrong now 0
+3.12.14 | approve orders refused before 6/50; other commands refused before 0/19; wrong now 0
+3.12.15 | approve orders refused before 6/50; other commands refused before 0/19; wrong now 0
+3.12.16 | approve orders refused before 6/50; other commands refused before 0/19; wrong now 0
+
+The script:
+"""Every order of a command's words, old parser (parse_args) against new, on this Python."""
+import argparse, contextlib, io, itertools, sys
+from breakwater import cli
+def run(f):
+    with contextlib.redirect_stderr(io.StringIO()):
+        try: return vars(f())
+        except SystemExit as e: return f"exit {e.code}"
+real = argparse.ArgumentParser.parse_known_args
+def old(argv):  # what main() did before: any leftover is an error
+    top = []
+    def strict(self, args=None, namespace=None):
+        first = not top; top.append(1)
+        a, rest = real(self, args, namespace)
+        if first and rest: self.error("leftover")
+        return a, rest
+    argparse.ArgumentParser.parse_known_args = strict
+    try: return run(lambda: cli.arguments(argv))
+    finally: argparse.ArgumentParser.parse_known_args = real
+def orders(cmd, *parts):
+    for o in itertools.permutations(parts): yield cmd + [w for p in o for w in p]
+T,R=["--tenant","acme"],["--rules","r"]
+good=[*orders(["mcp","approve"],["toy"],T), *orders(["mcp","approve"],["toy"],["add@1"],T,R), *orders(["mcp","approve"],["toy"],["add@1"],["sub"],T)]
+others=[*orders(["mcp","tools"],["toy"]),*orders(["create-key"],T,["--label","x"]),
+ *orders(["audit","verify"],["--clone","c"],["--key","k"],["--chain","h"]),*orders(["audit","publish"],["--clone","c"],["--key","k"],["--forever"]),
+ ["audit","keygen","p"],["serve"],["migrate"],["--config","c","mcp","tools","toy"]]
+bad=[["mcp","approve","toy","--tenant","acme","--rulez","r"],["mcp","approve","toy","--tenant","acme","add@1","-x"],["mcp","approve","--tenant","acme"],
+ ["mcp","approve","toy","add"],["mcp","tools","toy","x"],["serve","x"],["migrate","x"],["create-key","--tenant","a","x"],["audit","keygen","p","x"],
+ ["audit","verify","x"],["audit","publish","--clone","c","--key","k","x"]]
+fail=[];oldbad=0
+for g in good:
+    n=run(lambda: cli.arguments(g)); words=[w for w in g[2:] if w in("toy","add@1","sub")]
+    if not(isinstance(n,dict) and [n["server"],*n["tools"]]==words and n["tenant"]=="acme"): fail.append((g,n))
+    oldbad+=isinstance(old(g),str)
+othersold=0
+for g in others:
+    n=run(lambda: cli.arguments(g)); o=old(g)
+    if not isinstance(n,dict) or n!=o: fail.append((g,n,o))
+    othersold+=isinstance(o,str)
+for g in bad:
+    if (n:=run(lambda: cli.arguments(g)))!="exit 2": fail.append((g,n))
+print(sys.version.split()[0],f"approve orders refused before {oldbad}/{len(good)}; other commands refused before {othersold}/{len(others)}; wrong now {len(fail)}",*fail[:3],sep=" | ")
