@@ -81,6 +81,7 @@ Merged into `main` before the review rules in `CLAUDE.md` existed (2026-12-25):
 Later:
 
 - **Stage 7 (2026-12-29):** a reviewer checked the branch, repeated the failover run and the five-server check, and found four things to fix.
+  A second one checked those fixes and asked for four more, in documents and tests. The same reviewer, not a fresh one, checked these last ones.
   The three CPU limits for the load generators are still guesses. In the failover script the scoring is lenient about a wrong finish reason or text after
   `[DONE]`; it was left as it was in both runs. The cause of a few closed connections in the slow-failure scenario is unknown.
 - **Stage 5:** decisions D11 and D12 were not put to a reviewer before they were built. Reviewers have seen the code since.

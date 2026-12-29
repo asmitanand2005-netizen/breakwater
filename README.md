@@ -67,8 +67,8 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
   | after 200 ms | 400 at the same instant | 35.30% | 25.00% | **25.00% to 51.25%** | **not met** |
   | after 5 s | 50 a second for 60 s | 93.56% | 93.28% | **93.16% to 93.66%** | **not met** |
 
-  For the burst, count on **25%**: that is what remains when all 400 requests reach the failing provider, since the 4 workers can retry about 100. It was
-  more only in repeats where some requests arrived after a breaker had opened. The rates over 60 s depend on that window: under steady load
+  For a burst of this size, count on **25%**: that is what remains when all 400 requests reach the failing provider, since the 4 workers can retry about 100. It was
+  clearly more only in repeats where some requests arrived after a breaker had opened. The rates over 60 s depend on that window: under steady load
   every loss fell into the first second, and with failures after 5 s only about 60% of the requests of the first 10 seconds succeeded (61.52% and 59.80%).
 - A provider that hangs costs each streaming caller up to `first_byte_timeout` (30 s by default), counted from the request
   to the first real event. Without streaming nothing arrives before the whole answer, so the limit there is `answer_timeout`

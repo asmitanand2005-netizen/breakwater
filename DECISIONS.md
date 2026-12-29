@@ -167,10 +167,14 @@ From the second stage 3 review (2026-12-25). Decided by the author, put to the n
   PostgreSQL and Jaeger on core 0. It is in `bench/compose.yaml`.
 - **Check that neither load generator runs short of CPU**, in `bench/run.py`. A run is invalid if either thread of core 1 is over 70% busy
   on average, if a generator's tasks waited for a CPU more than 5% of the time (the kernel's pressure figure for its container), or if the TTFT client
-  started requests more than 5 ms late at p99. Such a run is **inconclusive**: it counts neither as a
-  pass nor as a failure of the system, and the table says so. Other invalid runs still count as failures, as D6 says.
-  - **Open, for the owner before stage 4:** what follows from an inconclusive run. Proposal: publish it, claim nothing at that rate, change the
-    load generators, and start the whole comparison again for both systems. Never repeat only that run.
+  started requests more than 5 ms late at p99.
+  - **Not yet the owner's decision: the class "inconclusive".** The author added it after the review of 2026-12-29. A run in which our load generators were
+    short of CPU counts neither as a pass nor as a failure of the system. That amends D4, where any invalid repeat means NOT SUSTAINED. All other invalid runs
+    still count as failures (D4, D6). The owner has to confirm or reject it before stage 4.
+  - **Its danger:** a gateway that fails may itself make the generators need more CPU. A run with every request failed and k6 short of CPU is
+    called inconclusive, so a real failure could be hidden. The reasons are in the result file but not in the table.
+  - **Also open:** what follows from such a run. Proposal: publish it, claim nothing at that rate, change the load generators, and start the whole comparison
+    again for both systems. Never repeat only that run.
   - **Evidence that sharing should fit:** at 800 requests/s, direct to the mock, k6 used about 21% of both threads of its core and the TTFT client
     about 20% of its own (`bench/results/exploratory/20261225-153409-13d742c8-harness-ceiling.json`).
   - **Not known:** the three limits are the author's guesses. No load has run on this layout, because stage 4 has not started. Its first step

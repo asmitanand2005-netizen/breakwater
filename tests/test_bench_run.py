@@ -122,6 +122,26 @@ def test_the_verdict_asks_about_the_generators():
     assert (v["valid"], v["inconclusive"]) == (False, False)
 
 
+def measured(waiting=0.0, **kw):
+    r = run(**kw) | {"cpu_during": {f"cpu{i}": 0.03 for i in range(12)}}
+    r["generators"] = {"k6": {"waiting": waiting}, "ttft": {"waiting": 0.0}}
+    r["stream"]["client_start_lag_p99_ms"] = 1.3
+    return r
+
+
+def test_the_targets_own_failures_still_count():
+    quiet = {"cpu2": 0.0}
+    v = verdict(measured(dropped=1), quiet, True)
+    assert (v["valid"], v["inconclusive"]) == (False, False)
+    v = verdict(measured(dropped=1, waiting=0.06), quiet, True)  # both: every reason is kept
+    assert (v["valid"], v["inconclusive"], len(v["why_invalid"])) == (False, True, 2)
+    v = verdict(measured(), {"cpu8": 0.5}, True)  # something else was running afterwards
+    assert (v["valid"], v["inconclusive"]) == (False, False)
+    crashed = {"target": "direct", "rate": 200, "repeat": 4} | failed_run(RuntimeError("k6 died"))
+    shown = table(summarise([*(run(repeat=i) for i in range(4)), crashed], 5))
+    assert "4/5 NOT SUSTAINED |" in shown and "inconclusive" not in shown.lower()
+
+
 def test_a_shortage_of_our_own_is_not_the_targets_failure():
     unclear = run(repeat=4, valid=False) | {"inconclusive": True}
     rows = summarise([*(run(repeat=i) for i in range(4)), unclear], 5)

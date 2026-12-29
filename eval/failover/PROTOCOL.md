@@ -88,12 +88,13 @@ The first full run, 2026-12-29, [result](results/20261229-100647-0d42af3b.json).
   that the server closed while idle and the client reused at the same moment. This was not looked into.
 - In `burst-400` about 100 requests can be retried (4 workers with a reserve of 25), so 25% is what one gets when all 400 reach the failing
   provider. In some repeats a part of them arrived after a breaker had opened.
-- **Correction to the set-up above:** 60 s covers one time that the breaker lets probes through, not two. The second comes after about 60.5 s.
-  The reviewer saw no request lost to it in a run of 75 s at 200 a second (not saved).
+- **Correction to the set-up above:** 60 s covers one time that the breaker lets probes through, not two. A failed probe
+  closes the provider off for another 30 s, so the second comes just after the window, and later still if failures take 5 s.
 
 ## Second run, by the independent reviewer
 
 Same script and scenarios, 2026-12-29, [result](results/20261229-113021-6507d5e5-reviewer.json). All 25 repeats were valid.
+It is the reproduction that rule 2 in `CLAUDE.md` asks for, not a second try.
 
 | Scenario | Succeeded | Rate | Lowest to highest repeat | First 10 s | Valid | Needed | |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -104,4 +105,4 @@ Same script and scenarios, 2026-12-29, [result](results/20261229-113021-6507d5e5
 | slow-50 | 13,993 of 15,000 | 93.28% | 93.16% to 93.40% | 59.80% | 5/5 | 99.00% | **FAIL** |
 
 The same scenarios pass and fail. The 35.30% of the first burst did not repeat: there, some requests arrived after a breaker had opened. Why the
-requests were spread out more in the first run is unknown.
+requests were spread out more in the first run is unknown. Two requests of `slow-50` ended with a closed connection here, too.
