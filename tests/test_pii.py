@@ -50,6 +50,7 @@ def test_placeholders_are_stable_and_nested_values_are_covered():
                               "ok": 7, "t": True, "<EMAIL_3>": None}  # fmt: skip
 
 
+@pytest.mark.timing
 @pytest.mark.timeout(20)
 @pytest.mark.parametrize(
     "piece", ["a", "1 ", "a.", "@", "a@", "+1 ", "-----BEGIN ", "eyJ", "-eyJ", "1-", "GB29", "a@b.co ", "A1"]
