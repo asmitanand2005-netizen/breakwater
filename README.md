@@ -54,10 +54,8 @@ OpenAI(base_url="http://localhost:8000/v1", api_key=KEY).chat.completions.create
   same sentence. The stream ends with an `error` event and no `[DONE]`. **This is not hidden and not retried.**
 - A provider and model that fail 10 of the last 20 calls are skipped for 30 seconds, then probed with 3 requests.
 - That holds under steady load. In a sudden burst many requests reach the failing provider before its breaker can
-  open, and the retry limit then refuses to double the load. Measured with one of two providers answering 500 after
-  200 ms and 4 workers: 99.2% success at 200 requests a second, 98.5% at 400, and 25% for 400 requests at the same instant.
-  Failures that take longer to arrive cost more: with 500s after 5 s at 50 requests a second, 87% succeeded over 30 s.
-  (Measured by hand and by reviewers; no command in this repository repeats these rates yet.)
+  open, and the retry limit then refuses to double the load, so some of them fail. Failures that take longer to arrive cost
+  more, because more requests are under way before the breaker opens.
 - A provider that hangs costs each streaming caller up to `first_byte_timeout` (30 s by default), counted from the request
   to the first real event. Without streaming nothing arrives before the whole answer, so the limit there is `answer_timeout`
   (120 s): raise it if you expect longer answers. `idle_timeout` (30 s) limits the
@@ -122,7 +120,7 @@ and `verify` warns if rows have waited more than ten minutes for one, going by t
 can rewrite unprotected rows can also change. **The newest rows, up to five
 minutes of them, are not protected yet.** Verify from your own clone: whoever holds the signing key and can force-push
 the repository could replace both. `verify` reads all heads ever committed, so removing lines later hides nothing.
-Both also keep them in memory: a year of five chains that change every five minutes took 1.3 GB. Then start a new repository.
+Both also keep them in memory, which grows with the history: start a new repository when it gets too large.
 
 ## Injection defence
 

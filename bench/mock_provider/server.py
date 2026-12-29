@@ -32,6 +32,7 @@ class Scenario:
     chunk_ms: float = 15
     retry_after: str | None = "1"
     fault_after: int = 5  # chunks sent before drop / hang_mid
+    error_delay_ms: float = 0  # wait before a 4xx or 5xx, for a provider that fails slowly
     tool_call: bool = False
 
     def __post_init__(self) -> None:
@@ -121,6 +122,8 @@ async def respond(
     if sc.fault == "hang" or (sc.fault == "hang_mid" and not body.get("stream")):
         await asyncio.sleep(3600)
     if sc.fault in ERRORS:
+        if sc.error_delay_ms:
+            await asyncio.sleep(sc.error_delay_ms / 1000)
         code, message = ERRORS[sc.fault]
         headers = {"Retry-After": sc.retry_after} if sc.fault == "429" and sc.retry_after else {}
         err = {"error": {"message": message, "type": code, "code": code, "param": None}}
