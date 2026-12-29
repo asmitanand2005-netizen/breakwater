@@ -96,7 +96,12 @@ from the repaired script.
 1. Stage 4, under the conditions in [STATUS.md](STATUS.md).
 2. Put provider keys in `.env` (copy `.env.example`) and try each provider once. Then change "not tested live" in the README.
 3. Create a separate public repository for the audit heads and run `breakwater audit publish` against it.
-4. Move `deploy/ci/github-actions.yml` to `.github/workflows/ci.yml` and push it with a token that has the `workflow` scope.
+4. Enable CI. GitHub refused the file on 2026-12-29: this machine's token has no `workflow` scope. Either way works:
+   - **In the browser, no token change:** on GitHub open the branch, "Add file", "Create new file", name it `.github/workflows/ci.yml`, paste
+     `deploy/ci/github-actions.yml`, commit to that branch.
+   - **With the token:** GitHub, Settings, Developer settings, Personal access tokens. Classic token: tick `workflow`. Fine-grained token: Repository
+     permissions, Workflows, "Read and write". Then
+     `mkdir -p .github/workflows && git mv deploy/ci/github-actions.yml .github/workflows/ci.yml`, commit and push.
 5. `sudo apt install make`, if `make` is missing outside `env.sh`.
 6. Optional: delete the abandoned remote branches `stage-3` and `stage-5`. They contain `node_modules`. The work is in `stage-3-gateway` and `stage-5-mcp`.
 
