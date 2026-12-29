@@ -40,6 +40,7 @@ Never quote 94.5% and 5.2% without these three facts:
   in old commits (99.2%, 98.5%, 87%) has no saved result: do not quote it.
 - Some numbers inside D10, D13 and D14 of `DECISIONS.md` come from reviewers' own scripts. They explain a choice and have no saved result, either.
 - The stage 4 core layout and its check on the load generators (D17): unit tests only, no load has run on it.
+- The speed tests on GitHub's machine, until a CI run is green: the first run failed before it reached them.
 - The guard together with the five third-party servers: that check runs with the guard off.
 - The guard with a real model. The evaluation replays what an obedient model would do.
 - More than one machine. All replicas ran on one laptop.
@@ -67,6 +68,8 @@ The README lists them all. The main ones:
 - The newest audit rows, up to five minutes, are not protected yet.
 - Tool servers run without a sandbox, as the gateway's user.
 - Breakers and latency averages live in each worker process.
+- `mcp approve` without tool names approves every tool of the server, and `--rules=` with an empty value means no rules. An unset variable in a script
+  can therefore approve more than intended. Read what the command prints.
 
 ## Not independently reviewed
 
@@ -84,7 +87,8 @@ Later:
   ports and `make push`, and asked for two more: a commit made during the checks went out untested, and this file said things about the reviews that
   were not true. Both were changed in `44b29fc`. A fourth fresh reviewer checked that commit, found the `make push` change sound and asked for two
   corrections to this text, made since. `00dcf72` is the owner's commit of the CI file, a copy of the one reviewed earlier.
-  Nobody has reviewed the fix for older Python versions yet.
+  A fifth fresh reviewer checked the fix for older Python versions (`e2b8c89`), found no fault in the code or tests and asked for corrections to this
+  text, made since. Nobody has reviewed those last wording changes.
   Left open in the tests: two test servers can still draw the same port (a false failure in about 1.3% of full runs, by the third reviewer's estimate).
   Left open in `make push`: `make -i push` or a plain `git push` gets around the checks. It compares the files and the commit only before and after the
   checks, so a change made and undone in between goes unnoticed: do not touch the files while it runs. A commit made just before its `git push` could
@@ -104,10 +108,11 @@ connections. They now take lower ones. A later run failed on a speed test (4.08 
 alone, with the same limits. `make push` now pushes only after the checks pass. `main` was not affected.
 [Runs](docs/verification/stage7-checks.txt).
 
-**A bug that only GitHub's CI found:** its first run (`00dcf72`, 2026-12-29) failed with 1 failed, 408 passed. It ran Python 3.12.3; every run here had used
-3.12.16. With Python before 3.12.7, `breakwater mcp approve toy --tenant acme add@HASH` was refused as "unrecognized arguments". Nothing was approved by
-mistake; the names had to come before `--tenant`. The command now takes them in any place, on all 17 releases from 3.12.0 to 3.12.16. `make check` still
-uses only the newest one, CI the runner's. [Checks](docs/verification/stage7-python-versions.txt).
+**A bug that only GitHub's CI found:** its first run (`00dcf72`, 2026-12-29) failed with 1 failed, 408 passed. It ran Python 3.12.3; the tests here run on
+3.12.16. With Python before 3.12.7, `breakwater mcp approve toy --tenant acme add@HASH` was refused as "unrecognized arguments": the names had to come
+directly after the server. It was only refused; nothing was approved by mistake. The command now takes names before, after and between its options on all
+17 releases from 3.12.0 to 3.12.16. Names after a `--` that follows an option can still be refused. `make check` still tests only 3.12.16, and CI only
+the version on GitHub's runner. [Checks](docs/verification/stage7-python-versions.txt).
 
 **Correction:** until late on 2026-12-25 `scripts/mutate.sh` also counted a test that could not start as "caught". The results merged with stages 3 and 5 contain
 two such lines ("no tests ran"), which proved nothing. The script was repaired, the weak tests strengthened, and the files linked above are
