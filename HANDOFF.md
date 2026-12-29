@@ -10,7 +10,7 @@ been run:** the owner starts it. The agent circuit breaker, Berth and Ferro were
 | 1 Harness | The load generator, mock provider and CPU pinning work, and every run saves its quantiles and counts | [checks](docs/verification/stage1-checks.txt), [live run](docs/verification/stage1-harness-live.txt) |
 | 2 LiteLLM | LiteLLM did **not** sustain 50 requests/s on this laptop: 3 of 5 repeats were valid. The cause is unknown (DECISIONS.md D5) | [baseline](docs/verification/stage2-baseline.txt) |
 | 3 Gateway | REST and gRPC over one core, 3 provider adapters, failover, tracing. | [checks](docs/verification/stage3-checks.txt), [quickstart](docs/verification/stage3-quickstart.txt), [mutations](docs/verification/stage3-mutations.txt) |
-| 3 Failover | With one of two mock providers failing: 99.91% and 99.87% of requests succeed at a steady 200 and 400 a second. **35.30%** in a burst of 400 at once and **93.56%** when failures take 5 s, both below the 99% rule | [protocol](eval/failover/PROTOCOL.md), [result](eval/failover/results/20261229-100647-0d42af3b.json) |
+| 3 Failover | One of two mock providers starts to answer 500. Over the 60 s after that, 99.8% to 99.9% of requests succeed at a steady 200 or 400 a second. Below the 99% rule: a burst of 400 at once (**25%** when all reach the failing provider, 25% to 51% over 10 repeats) and failures that take 5 s (**93%** over 60 s, about 60% in the first 10 s). Never quote these without their window | [protocol](eval/failover/PROTOCOL.md), [run](eval/failover/results/20261229-100647-0d42af3b.json), [reviewer's run](eval/failover/results/20261229-113021-6507d5e5-reviewer.json) |
 | 5 MCP | Five third-party servers behind OAuth scopes; leased limits within the promised bound; a changed audit row is named, a rebuilt chain is caught by the published head | [end to end](docs/verification/stage7-e2e.txt) (rerun 2026-12-29), [limits](docs/verification/stage5-limits.txt), [mutations](docs/verification/stage5-mutations.txt) |
 | 6 Injection | 378 of 400 held-out injected calls stopped (94.5%), 46 of 889 legitimate calls stopped (5.2%) | [report](docs/verification/stage6-injection.txt), [log](eval/injection/HELDOUT_LOG.md), [mutations](docs/verification/stage6-mutations.txt) |
 
@@ -80,6 +80,9 @@ Merged into `main` before the review rules in `CLAUDE.md` existed (2026-12-25):
 
 Later:
 
+- **Stage 7 (2026-12-29):** a reviewer checked the branch, repeated the failover run and the five-server check, and found four things to fix.
+  The three CPU limits for the load generators are still guesses. In the failover script the scoring is lenient about a wrong finish reason or text after
+  `[DONE]`; it was left as it was in both runs. The cause of a few closed connections in the slow-failure scenario is unknown.
 - **Stage 5:** decisions D11 and D12 were not put to a reviewer before they were built. Reviewers have seen the code since.
 - **Stage 6:** three small changes went in after the review that said "ready to freeze": `0,500` no longer counts as 500, a count of
   distinct eligible calls, and README text. They have tests, and the final reviewer had them in the diff and reproduced all results with

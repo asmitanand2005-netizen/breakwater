@@ -37,7 +37,7 @@ GATEWAY_CPUS = ("cpu4", "cpu5", "cpu6", "cpu7", "cpu8", "cpu9")
 GENERATOR_CPUS = ("cpu2", "cpu3")
 MAX_GENERATOR_CPU = 0.70  # of either thread, on average
 MAX_GENERATOR_WAIT = 0.05  # share of the time in which a generator was ready to run but had no CPU
-MAX_START_LAG_P99_MS = 5.0  # of the TTFT client; 1.3 to 1.6 when it had a core to itself
+MAX_START_LAG_P99_MS = 5.0  # of the TTFT client; 1.0 to 2.4 in all saved runs, with a core to itself
 MIN_SAMPLES_FOR_P99 = 10_000
 
 
@@ -215,18 +215,23 @@ def measure(target: targets.Target, load: Load, evidence: bool = True) -> dict[s
     machine |= {"after": canary.speed(), "on_mains_after": canary.on_mains()}
     run |= {"machine_speed": machine, "gateway_cpu_ms_per_request": round(cpu_ms, 2)}
     run |= {"cpu_during": cpu, "background_cpu_before": background, "background_cpu_after": after}
-    run["valid"], run["why_invalid"] = validity(run)
+    return run | verdict(run, after, bool(target.services))
+
+
+def verdict(run: dict[str, Any], after: dict[str, float], has_gateway: bool) -> dict[str, Any]:
+    valid, why = validity(run)
+    # Neither a pass nor a failure of the target: we cannot say what it would have done with proper load.
     if short := generators_short(run):
-        run["valid"] = False
-        run["why_invalid"].append(f"load generators short of CPU, says nothing about the target: {short}")
+        valid = False
+        why.append(f"inconclusive, load generators short of CPU: {short}")
     # Load that started mid-run shows up afterwards, or on cores this target should leave alone.
     noise = too_busy(after)
-    if not target.services:
-        noise |= too_busy({k: cpu[k] for k in GATEWAY_CPUS})
+    if not has_gateway:
+        noise |= too_busy({k: run["cpu_during"][k] for k in GATEWAY_CPUS})
     if noise:
-        run["valid"] = False
-        run["why_invalid"].append(f"other work on the CPU: {noise}")
-    return run
+        valid = False
+        why.append(f"other work on the CPU: {noise}")
+    return {"valid": valid, "why_invalid": why, "inconclusive": bool(short)}
 
 
 def failed_run(error: Exception) -> dict[str, Any]:
@@ -312,6 +317,7 @@ def summarise(runs: list[dict[str, Any]], planned: int) -> list[dict[str, Any]]:
             row: dict[str, Any] = {
                 "rate": rate, "target": name, "repeats": planned, "valid": sum(r["valid"] for r in mine),
                 "sustained": sum(r["valid"] for r in mine) == planned,
+                "inconclusive": sum(r.get("inconclusive", False) for r in mine),
             }  # fmt: skip
             pairs = [r for r in mine if r["valid"] and direct.get(r["repeat"], {}).get("valid")]
             for metric, get in METRICS.items():
@@ -338,6 +344,16 @@ def spread(vals: list[float]) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def label(row: dict[str, Any]) -> str:
+    """NOT SUSTAINED only if a repeat failed for another reason than our own load generators."""
+    if row["sustained"]:
+        return ""
+    unclear = row.get("inconclusive", 0)
+    if row["valid"] + unclear == row["repeats"]:
+        return f" INCONCLUSIVE ({unclear})"
+    return " NOT SUSTAINED" + (f", {unclear} inconclusive" if unclear else "")
+
+
 def table(rows: list[dict[str, Any]]) -> str:
     def cell(row: dict[str, Any], key: str) -> str:
         v = row.get(key)
@@ -362,7 +378,7 @@ def table(rows: list[dict[str, Any]]) -> str:
         cells = [
             str(r["rate"]),
             r["target"],
-            f"{r['valid']}/{r['repeats']}{'' if r['sustained'] else ' NOT SUSTAINED'}",
+            f"{r['valid']}/{r['repeats']}{label(r)}",
             *(cell(r, k) for k in cols.values()),
         ]
         lines.append("| " + " | ".join(cells) + " |")

@@ -1,6 +1,8 @@
 # Status
 
 **Now:** stages 1, 2, 3, 5 and 6 are merged into `main`. Nothing is running. Results and open ends are in [HANDOFF.md](HANDOFF.md).
+**Branch `stage-7-evidence`:** failover test under load, CI definition, stage 4 layout, five-server check rerun. Waiting to be merged; CI is not
+enabled yet (HANDOFF.md, "By hand", 4).
 **Next:** stage 4, started by the owner.
 
 ## Stage 4 is skipped for now (owner, 2026-12-25)
@@ -14,6 +16,7 @@ When it is run, the owner's conditions are:
 4. If LiteLLM still is not stable, publish no comparison. Say so, and write what a fair rerun on a quieter machine needs.
 5. Rule 3 in `CLAUDE.md`: label the systems A and B, fix the metrics and the pass rule first, reveal the names last.
 
+Before the first comparison the owner decides what follows from an inconclusive run (DECISIONS.md D17).
 Still missing for it: `make bench-litellm` (PLAN.md) and the A/B labels of condition 5.
 
 The agent circuit breaker is decided after stage 4.

@@ -72,7 +72,7 @@ Results are in `results/`, one file per run, written after every repeat.
 
 # After the run (added afterwards; everything above was pushed before it, in `0d42af3`, except the `--report` line)
 
-One full run, 2026-12-29, [result](results/20261229-100647-0d42af3b.json). All 25 repeats were valid and nothing was rerun.
+The first full run, 2026-12-29, [result](results/20261229-100647-0d42af3b.json). All 25 repeats were valid and nothing was rerun.
 
 | Scenario | Succeeded | Rate | Lowest to highest repeat | First 10 s | Valid | Needed | |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -83,8 +83,25 @@ One full run, 2026-12-29, [result](results/20261229-100647-0d42af3b.json). All 2
 | slow-50 | 14,034 of 15,000 | 93.56% | 93.50% to 93.66% | 61.52% | 5/5 | 99.00% | **FAIL** |
 
 - The smoke test was run twice before the full run, the second time after formatting changes to the script.
-- Nearly all failures are `502 upstream_error`: the retry limit refused a second try. Five requests of `slow-50` ended with a
+- Nearly all failures are `502 upstream_error`: the retry limit refused a second try. Four requests of `slow-50` ended with a
   closed connection instead (`ServerDisconnectedError`, `ClientOSError`). They count as failures. The likely cause is a connection
   that the server closed while idle and the client reused at the same moment. This was not looked into.
-- In `burst-400` at most 100 requests can be retried (4 workers with a reserve of 25), so 25% is what one gets when all 400 reach the failing
+- In `burst-400` about 100 requests can be retried (4 workers with a reserve of 25), so 25% is what one gets when all 400 reach the failing
   provider. In some repeats a part of them arrived after a breaker had opened.
+- **Correction to the set-up above:** 60 s covers one time that the breaker lets probes through, not two. The second comes after about 60.5 s.
+  The reviewer saw no request lost to it in a run of 75 s at 200 a second (not saved).
+
+## Second run, by the independent reviewer
+
+Same script and scenarios, 2026-12-29, [result](results/20261229-113021-6507d5e5-reviewer.json). All 25 repeats were valid.
+
+| Scenario | Succeeded | Rate | Lowest to highest repeat | First 10 s | Valid | Needed | |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| control | 120,000 of 120,000 | 100.00% | 100.00% to 100.00% | 100.00% | 5/5 | 99.90% | pass |
+| steady-200 | 59,940 of 60,000 | 99.90% | 99.88% to 99.93% | 99.40% | 5/5 | 99.00% | pass |
+| steady-400 | 119,782 of 120,000 | 99.81% | 99.79% to 99.83% | 98.91% | 5/5 | 99.00% | pass |
+| burst-400 | 500 of 2,000 | 25.00% | 25.00% to 25.00% | 25.00% | 5/5 | 99.00% | **FAIL** |
+| slow-50 | 13,993 of 15,000 | 93.28% | 93.16% to 93.40% | 59.80% | 5/5 | 99.00% | **FAIL** |
+
+The same scenarios pass and fail. The 35.30% of the first burst did not repeat: there, some requests arrived after a breaker had opened. Why the
+requests were spread out more in the first run is unknown.

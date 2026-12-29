@@ -17,6 +17,7 @@ from bench.run import (
     too_busy,
     ttft_result,
     validity,
+    verdict,
 )
 
 
@@ -104,6 +105,30 @@ def test_a_load_generator_short_of_cpu_is_noticed():
     assert generators_short(generators()) == []  # a busy gateway core is not their problem
     for short in ({"cpu3": 0.71}, {"k6": 0.06}, {"ttft": 0.06}, {"lag": 5.1}):
         assert len(generators_short(generators(**short))) == 1, short
+
+
+def test_the_verdict_asks_about_the_generators():
+    quiet, load = {"cpu2": 0.0}, run() | {"cpu_during": {f"cpu{i}": 0.03 for i in range(12)}}
+    load["generators"] = {"k6": {"waiting": 0.05}, "ttft": {"waiting": 0.05}}
+    load["stream"]["client_start_lag_p99_ms"] = 5.0
+    assert verdict(load, quiet, True) == {"valid": True, "why_invalid": [], "inconclusive": False}
+    load["generators"]["k6"]["waiting"] = 0.051
+    v = verdict(load, quiet, True)
+    assert (v["valid"], v["inconclusive"], len(v["why_invalid"])) == (False, True, 1)
+    load["generators"]["k6"]["waiting"] = 0.0
+    load["cpu_during"]["cpu8"] = 0.5  # the gateway's own core: only noise if there is no gateway
+    assert verdict(load, quiet, True)["valid"]
+    v = verdict(load, quiet, False)
+    assert (v["valid"], v["inconclusive"]) == (False, False)
+
+
+def test_a_shortage_of_our_own_is_not_the_targets_failure():
+    unclear = run(repeat=4, valid=False) | {"inconclusive": True}
+    rows = summarise([*(run(repeat=i) for i in range(4)), unclear], 5)
+    assert not rows[0]["sustained"]  # and not a pass either
+    assert "4/5 INCONCLUSIVE (1)" in table(rows) and "NOT SUSTAINED" not in table(rows)
+    rows = summarise([*(run(repeat=i) for i in range(3)), run(repeat=3, valid=False), unclear], 5)
+    assert "3/5 NOT SUSTAINED, 1 inconclusive" in table(rows)
 
 
 def test_too_few_samples_are_marked():

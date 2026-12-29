@@ -1,8 +1,12 @@
+import asyncio
 import json
+from dataclasses import replace
 
+import aiohttp
 import pytest
 
-from eval.failover.run import EXPECTED, SCENARIOS, judge, percent, summarise, table
+from eval.failover import run as failover
+from eval.failover.run import EXPECTED, SCENARIOS, Tally, judge, percent, send, summarise, table
 
 CONTROL, STEADY = SCENARIOS[0], SCENARIOS[1]
 
@@ -65,3 +69,37 @@ def test_only_a_complete_stream_is_a_success(raw, ok):
 
 def test_an_empty_200_is_a_failure():
     assert judge(json.dumps({"choices": [{"message": {"content": ""}}]}).encode(), False) != "ok"
+
+
+@pytest.fixture
+async def http():
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as s:
+        yield s
+
+
+async def test_send_counts_answers_of_a_real_server(mock_url, http):
+    """Every fifth request is a stream; all are sent on schedule and only complete answers are good."""
+    t = await send(http, f"{mock_url}/p/a/v1/chat/completions", 20, 30, "t")
+    assert (t.second, t.good, t.reasons, t.sent, t.late) == ([20, 10], [20, 10], {}, 30, 0)
+    assert 1 < t.most_open < 30  # spread out, not all at once
+    await http.post(f"{mock_url}/_mock/scenario", json={"provider": "a", "fault": "500"})
+    t = await send(http, f"{mock_url}/p/a/v1/chat/completions", 0, 30, "t")
+    assert (t.second, t.good, sum(t.reasons.values())) == ([30], [0], 30)
+
+
+async def test_count_divides_by_what_was_planned_and_reports_late_requests(mock_url, http, monkeypatch):
+    tally = Tally([1000], good=[900], sent=900, late=2)
+    monkeypatch.setattr(failover, "ready", lambda *_: asyncio.sleep(0))
+    monkeypatch.setattr(failover, "send", lambda *_: asyncio.sleep(0, tally))
+    sc = replace(STEADY, requests=1000, warmup_s=0)
+    r = await failover.count(http, sc, mock_url, mock_url)
+    assert r["rate"] == 0.9 and not r["valid"] and "2 requests" in r["why_invalid"][0]
+
+
+def test_the_summary_shows_the_worst_repeat_and_the_first_seconds():
+    some = runs(STEADY, 0.5, 1.0)
+    for r in some:
+        r["planned_by_second"] += [100] * 50
+        r["ok_by_second"] += [100] * 50
+    row = summarise(some, [STEADY], 2)[0]
+    assert (row["lowest"], row["highest"], row["first_10_s"]) == (0.5, 1.0, 0.75)
