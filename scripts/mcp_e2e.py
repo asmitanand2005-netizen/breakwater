@@ -11,6 +11,7 @@ import base64
 import contextlib
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -156,7 +157,8 @@ async def main() -> None:
                 *(asyncio.to_thread(cli, config, "mcp", "approve", s, "--tenant", "acme") for s in servers)
             )
         )
-        scopes = [line.split()[-1] for line in approved.splitlines()]
+        scopes = re.findall(r"^approved .*, scope (\S+), (?:with|no) rules$", approved, re.M)
+        assert len(scopes) == len(approved.splitlines()), approved
         print(f"approved {len(scopes)} tools of {len(servers)} servers")
         secret = await setup(KEYCLOAK, "test-only", "agent", "acme", RESOURCE, scopes)
         gateway = subprocess.Popen(  # noqa: ASYNC220
